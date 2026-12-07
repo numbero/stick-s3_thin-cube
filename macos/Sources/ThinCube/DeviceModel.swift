@@ -70,12 +70,30 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
     struct PairingSession: Identifiable {
         let id: UUID, deviceName: String, transport: String
     }
+    struct BluetoothPairingHelp {
+        let guidance: BLEPairingRecovery.Guidance
+        let target: ConnectionTarget
+
+        var title: String {
+            switch guidance {
+            case .confirmed: return "系统蓝牙配对已失效"
+            case .suspected: return "已发现设备，蓝牙连接多次超时"
+            }
+        }
+
+        var instructions: String {
+            let device = target.deviceID.map { "“\($0)”" } ?? "这台 ThinCube"
+            let action = guidance == .confirmed ? "请在" : "可能需要重新配对。可以在"
+            return action + "系统蓝牙设置中忽略\(device)，然后回到 ThinCube 点击“重试蓝牙”。如 macOS 请求连接，请确认。已保存的 ThinCube 应用授权仍可使用。"
+        }
+    }
     @Published var pane: MainPane = .device
     @Published var host = UserDefaults.standard.string(forKey: "lastHost") ?? ""
     @Published var pin = ""
     @Published private(set) var connectionProgress = ConnectionProgress()
     @Published private(set) var pairingSession: PairingSession?
     @Published private(set) var pairingError = ""
+    @Published private(set) var bluetoothPairingHelp: BluetoothPairingHelp?
     var pairingRequired: Bool { pairingSession != nil }
     @Published private(set) var connectionMode = ConnectionMode(rawValue: UserDefaults.standard.string(forKey: "connectionMode") ?? "") ?? .automatic
     @Published var name = "ThinCube"
@@ -213,6 +231,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
     private var soundUpdateTask: Task<Void, Never>?
     private var pendingCalibration: (op: String, seq: UInt32, deadline: Date)?
     private var recovery = ConnectionRecovery(enabled: false)
+    private var bluetoothPairingRecovery = BLEPairingRecovery()
     private var automaticFallback = AutomaticConnectionFallback()
     private var attemptIsAutomatic = true
     private var target = ConnectionTarget(host: "", deviceID: nil)
@@ -379,6 +398,8 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
     }
     func selectDevice(_ id: String) {
         guard !connected, !connecting, !switching, !updating else { return }
+        if bluetoothPairingHelp != nil { disconnect() }
+        bluetoothPairingRecovery.reset()
         target = ConnectionTarget(host: "", deviceID: id.isEmpty ? nil : id)
         sleepTracker.reset(); deviceSleeping = false; stagedDeepSleep = false; unifiedDeepSleep = false
         host = ""; pin = ""; transportPhase = ""
@@ -386,6 +407,8 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
     }
     func selectConnectionMode(_ mode: ConnectionMode) async {
         guard canSelectConnectionMode, mode != connectionMode else { return }
+        if bluetoothPairingHelp != nil { disconnect() }
+        bluetoothPairingRecovery.reset()
         if connected, mode != .automatic, mode.rawValue != currentTransport {
             guard canSwitchTransport else {
                 note = status?.bootVerified == false ? "设备启动检查中，请稍候再切换连接方式。" : "当前设备暂不能切换连接方式。"
@@ -417,6 +440,11 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
     func connect() async {
         guard !updating, !connecting, !connected else { return }
         clearPhoneUpgradePause()
+        if let help = bluetoothPairingHelp {
+            await retryBluetoothPairing(help)
+            return
+        }
+        bluetoothPairingRecovery.reset()
         let selected = host.trimmingCharacters(in: .whitespacesAndNewlines)
         if selected != target.host { target = ConnectionTarget(host: selected, deviceID: nil) }
         if target.deviceID == nil, let found = discovery.devices.first(where: { $0.host == selected }) { target.deviceID = found.id }
@@ -430,9 +458,27 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         guard recovery.canAttempt else { note = "等待网络或 Mac 会话恢复后自动连接。"; return }
         await beginConnection(automatic: false)?.value
     }
-    @discardableResult private func beginConnection(automatic: Bool) -> Task<Void, Never>? {
+    private func retryBluetoothPairing(_ help: BluetoothPairingHelp) async {
+        var selected = help.target
+        if let fresh = discovery.ble.devices.first(where: { $0.id == selected.deviceID }) {
+            selected.host = fresh.host
+        }
+        recovery.resume(.network)
+        recovery.request()
+        guard recovery.canAttempt else {
+            recovery.requireUserAction()
+            note = "请在 Mac 会话恢复后重试蓝牙。"
+            return
+        }
+        automaticFallback.reset()
+        bluetoothPairingRecovery.reset()
+        bluetoothPairingHelp = nil
+        await beginConnection(automatic: false, endpoint: selected)?.value
+    }
+    @discardableResult private func beginConnection(automatic: Bool, endpoint: ConnectionTarget? = nil) -> Task<Void, Never>? {
         guard recovery.canAttempt, !connecting, !connected, !updating else { return nil }
-        refreshRecoveryAddress()
+        if let endpoint { target = endpoint }
+        else { refreshRecoveryAddress() }
         guard !target.host.isEmpty, transportIntent != nil || connectionMode.accepts(host: target.host) else { return nil }
         teardown(note: automatic ? "正在自动恢复连接…" : "正在连接…")
         host = target.host; connecting = true; voiceGate.waitForStandby(); attemptIsAutomatic = automatic
@@ -458,7 +504,12 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
             voiceGate.waitForStandby(); epoch = 0; ack = 0; keyStream = DeviceKeyStream(); gestureStream = DeviceGestureStream()
             lastStatus = Date(); lastHeartbeat = .distantPast
             prepareAudioInBackground(attempt: attempt)
-            if activeBLE { base = nil; note = "正在连接蓝牙…"; try await discovery.ble.open(selected.host) }
+            if activeBLE {
+                base = nil; note = "正在连接蓝牙…"
+                try await discovery.ble.open(selected.host)
+                guard generation == attempt else { return }
+                bluetoothPairingRecovery.reset()
+            }
             else { base = try makeBase(selected.host) }
             let info = try await json("api/info", authenticated: false)
             connectionDiagnostics.mark(.info, attempt: attempt)
@@ -604,6 +655,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
     private func didConnect(found: String, address: String, automatic: Bool) {
         guard connectionProgress.advance(.connected, attempt: generation) else { return }
         pairingSession = nil; pairingError = ""; pin = ""
+        bluetoothPairingRecovery.reset()
         connected = true; connecting = false; recovery.didConnect(); automaticFallback.reset()
         connectionDiagnostics.mark(.controlReady, attempt: generation)
         target = ConnectionTarget(host: address, deviceID: found); host = address
@@ -1141,6 +1193,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
     func disconnect(note message: String = "已断开") {
         clearPhoneUpgradePause()
         networkIntent = nil
+        bluetoothPairingHelp = nil; bluetoothPairingRecovery.reset()
         sleepTracker.reset(); deviceSleeping = false
         recovery.disconnect(); switching = false; transportIntent = nil; modeBeforeSwitch = nil; transportPhase = ""; UserDefaults.standard.set(false, forKey: "autoReconnect")
         teardown(note: message)
@@ -1156,6 +1209,22 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         scheduleRecovery()
     }
     private func connectionFailed(_ error: Error) {
+        if activeBLE {
+            if let failure = error as? BLEPairingRecovery.Failure {
+                if let guidance = bluetoothPairingRecovery.record(failure, host: target.host, now: ProcessInfo.processInfo.systemUptime) {
+                    let stage: ConnectionTimeline.Stage = guidance == .confirmed ? .blePairingInvalid : .blePairingSuspected
+                    connectionDiagnostics.mark(stage, attempt: generation)
+                    connectionDiagnostics.mark(.failed, attempt: generation)
+                    recovery.requireUserAction()
+                    sleepTracker.reset(); deviceSleeping = false
+                    bluetoothPairingHelp = BluetoothPairingHelp(guidance: guidance, target: target)
+                    teardown(note: "蓝牙自动重连已暂停。")
+                    return
+                }
+            } else {
+                bluetoothPairingRecovery.reset()
+            }
+        }
         connectionDiagnostics.mark(.failed, attempt: generation)
         let permanent: Bool
         switch error {
@@ -1176,10 +1245,11 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
     }
     private func suspendRecovery(_ reason: ConnectionRecovery.Suspension, note message: String) {
         recovery.suspend(reason)
+        bluetoothPairingRecovery.reset()
         if phoneUpgradeActive {
             teardown(note: phoneUpgradeSession.phase == .waitingForPhone ? Self.phoneUpgradeNote : Self.phoneUpgradeUnconfirmedNote)
         } else {
-            teardown(note: recovery.enabled ? message : "")
+            teardown(note: recovery.enabled && bluetoothPairingHelp == nil ? message : "")
         }
     }
     private func resumeRecovery(_ reason: ConnectionRecovery.Suspension) {
@@ -1258,7 +1328,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         scheduleRecovery(immediate: true)
     }
     private func discovered(_ devices: [FoundDevice]) {
-        guard !connected, !connecting, !updating else { return }
+        guard !connected, !connecting, !updating, bluetoothPairingHelp == nil else { return }
         // The publisher delivers before Discovery.devices changes. Resolve with
         // the delivered snapshot so switching devices can wake recovery immediately.
         guard let id = target.deviceID else { return }

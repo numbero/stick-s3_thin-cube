@@ -10,6 +10,7 @@ public struct ConnectionTimeline: Sendable {
         case info, credential, challenge, authenticated, status
         case controlReady = "control_connected", audioStarted = "audio_started", audioReady = "audio_bridge_ready"
         case heartbeatSent = "heartbeat_sent", firstAudio = "first_audio"
+        case blePairingInvalid = "ble_pairing_invalid", blePairingSuspected = "ble_pairing_suspected"
         case redirected, failed, cancelled
     }
     public struct Record: Codable, Sendable {

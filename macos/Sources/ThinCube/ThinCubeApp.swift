@@ -31,6 +31,8 @@ private struct ThinCubeMenu: View {
         Text(model.phoneUpgradeActive ? "手机升级 · 等待重新连接" : model.pairingRequired ? "等待设备配对" : !model.connected ? "设备未连接" : (model.status?.streaming == true ? "正在传音" : (model.status?.muted == true ? "麦克风已关闭" : "语音待命")))
         if model.pairingRequired {
             Button("完成配对…") { presentation.showMainWindow(pane: .device) }
+        } else if model.bluetoothPairingHelp != nil {
+            Button("恢复蓝牙连接…") { presentation.showMainWindow(pane: .device) }
         }
         Toggle("启用麦克风", isOn: Binding(
             get: { model.microphoneEnabled },
@@ -303,7 +305,10 @@ struct MainView: View {
                 if model.connected {
                     Label("已连接 · " + model.transportLabel, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 }
-                if model.switching { ProgressView(model.transportPhase) }
+                if let help = model.bluetoothPairingHelp {
+                    Label(help.title, systemImage: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                    Text(help.instructions).font(.callout).foregroundStyle(.secondary)
+                } else if model.switching { ProgressView(model.transportPhase) }
                 else if !model.transportPhase.isEmpty { Text(model.transportPhase).font(.callout).foregroundStyle(.secondary) }
                 else if model.connecting { ProgressView(model.connectionProgress.stage.label) }
                 else if model.reconnecting { ProgressView("正在等待设备重新连接…") }
@@ -311,14 +316,22 @@ struct MainView: View {
                     ConnectionSteps(stage: model.connectionProgress.stage, transport: model.transportLabel)
                 }
                 HStack {
-                    Button(model.connected || model.connecting || model.reconnecting ? "断开" : "连接") {
-                        if model.connected || model.connecting || model.reconnecting { model.disconnect() }
-                        else { Task { await model.connect() } }
-                    }.disabled(model.updating)
-                    if model.connectionMode == .wifi && !model.connected {
-                        Spacer()
-                        Button("通过 IP 连接…") { activeSheet = .manualAddress }
-                            .disabled(model.connecting || model.switching || model.updating)
+                    if model.bluetoothPairingHelp != nil {
+                        Button("打开蓝牙设置…") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!)
+                        }
+                        Button("重试蓝牙") { Task { await model.connect() } }
+                        Button("取消恢复") { model.disconnect() }
+                    } else {
+                        Button(model.connected || model.connecting || model.reconnecting ? "断开" : "连接") {
+                            if model.connected || model.connecting || model.reconnecting { model.disconnect() }
+                            else { Task { await model.connect() } }
+                        }.disabled(model.updating)
+                        if model.connectionMode == .wifi && !model.connected {
+                            Spacer()
+                            Button("通过 IP 连接…") { activeSheet = .manualAddress }
+                                .disabled(model.connecting || model.switching || model.updating)
+                        }
                     }
                 }
                 if model.pairingRequired {
@@ -520,6 +533,8 @@ struct MainView: View {
                 } else if model.updating {
                     ProgressView(value: model.updateProgress)
                     Text("正在升级，请保持设备供电与网络连接。").font(.callout).foregroundStyle(.secondary)
+                } else if model.bluetoothPairingHelp != nil {
+                    Button("恢复蓝牙连接…") { model.pane = .device }
                 } else if model.switching {
                     ProgressView(model.transportPhase)
                 } else if model.connecting || model.reconnecting {

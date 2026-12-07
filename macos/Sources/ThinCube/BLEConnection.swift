@@ -13,11 +13,14 @@ import ThinCubeCore
     var onStage: ((ConnectionTimeline.Stage) -> Void)?
     private var manager: CBCentralManager!
     private var peripherals: [UUID: CBPeripheral] = [:]
-    private var lastSeen: [String: Date] = [:]
+    private let discoveryLifetime: TimeInterval = 8
+    private let connectTimeout: TimeInterval = 12
+    private var lastSeen: [String: TimeInterval] = [:]
     private var discoveryTimer: Timer?
     private var expectedDisconnects = Set<UUID>()
     private var peripheral: CBPeripheral?, control: CBCharacteristic?, audio: CBCharacteristic?
     private var opening: CheckedContinuation<Void, Error>?, openTimeout: Task<Void, Never>?
+    private var advertisementAtConnect: TimeInterval?
     private var requests: [Int: CheckedContinuation<[String: Any], Error>] = [:]
     private var requestTimers: [Int: Task<Void, Never>] = [:]
     private struct Write { var parts: [Data]; var index = 0; let continuation: CheckedContinuation<Void, Error> }
@@ -36,7 +39,8 @@ import ThinCubeCore
         }
     }
     private func expireDiscovery() {
-        let expired = devices.filter { Date().timeIntervalSince(lastSeen[$0.host] ?? .distantPast) > 8 }
+        let cutoff = ProcessInfo.processInfo.systemUptime - discoveryLifetime
+        let expired = devices.filter { (lastSeen[$0.host] ?? -.infinity) < cutoff }
         guard !expired.isEmpty else { return }
         for device in expired {
             lastSeen.removeValue(forKey: device.host)
@@ -62,7 +66,7 @@ import ThinCubeCore
         guard let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name, name.hasPrefix("ThinCube-") else { return }
         peripherals[peripheral.identifier] = peripheral
         let found = FoundDevice(id: name, host: "ble://" + peripheral.identifier.uuidString)
-        lastSeen[found.host] = Date()
+        lastSeen[found.host] = ProcessInfo.processInfo.systemUptime
         if let index = devices.firstIndex(where: { $0.id == name }) {
             if devices[index] != found {
                 let previous = devices[index].host
@@ -88,10 +92,14 @@ import ThinCubeCore
               let found = peripherals[uuid] ?? manager.retrievePeripherals(withIdentifiers: [uuid]).first else { throw ClientError.transient("尚未发现 BLE 设备，请稍候或长按设备 B 切到 BLE。") }
         peripheral = found; found.delegate = self
         try await withCheckedThrowingContinuation { continuation in
+            let cutoff = ProcessInfo.processInfo.systemUptime - discoveryLifetime
+            advertisementAtConnect = lastSeen[address].flatMap { $0 >= cutoff ? $0 : nil }
             opening = continuation; onStage?(.connectRequested); manager.connect(found, options: nil)
+            let timeout = connectTimeout
             openTimeout = Task { [weak self] in
-                do { try await Task.sleep(nanoseconds: 12_000_000_000) } catch { return }
-                self?.fail(ClientError.transient("设备蓝牙暂不可达，正在等待设备。"), notify: false)
+                do { try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000)) } catch { return }
+                guard let self else { return }
+                self.fail(self.openingTimeoutFailure(), notify: false)
             }
         }
     }
@@ -219,10 +227,13 @@ import ThinCubeCore
         let value = error as NSError
         if value.domain == CBErrorDomain {
             if value.code == CBError.peerRemovedPairingInformation.rawValue {
-                return ClientError.message("Mac 保存的旧蓝牙绑定已失效。请在蓝牙设置中忽略此设备，再从 ThinCube 连接；新版固件无需系统配对码。")
+                return BLEPairingRecovery.Failure.pairingInformationRemoved
             }
             if value.code == CBError.operationCancelled.rawValue {
                 return ClientError.message("蓝牙连接已取消；需要连接时请再次点击“连接”。")
+            }
+            if opening != nil, [CBError.connectionTimeout.rawValue, CBError.encryptionTimedOut.rawValue].contains(value.code) {
+                return openingTimeoutFailure()
             }
             if value.code == CBError.encryptionTimedOut.rawValue {
                 return ClientError.transient("蓝牙连接暂未完成，正在等待设备重连。")
@@ -234,6 +245,17 @@ import ThinCubeCore
         }
         return error
     }
+    private func openingTimeoutFailure() -> BLEPairingRecovery.Failure {
+        guard let peripheral else { return .openingTimedOut(recentAdvertisement: nil) }
+        let address = "ble://" + peripheral.identifier.uuidString
+        let now = ProcessInfo.processInfo.systemUptime
+        if let seen = lastSeen[address], now - seen <= discoveryLifetime {
+            return .openingTimedOut(recentAdvertisement: seen)
+        }
+        // The controller may suspend scan callbacks while it tries to connect.
+        let initial = advertisementAtConnect.flatMap { now - $0 <= connectTimeout + discoveryLifetime ? $0 : nil }
+        return .openingTimedOut(recentAdvertisement: initial)
+    }
     func close(error: Error = CancellationError()) {
         if let peripheral {
             self.peripheral = nil; peripheral.delegate = nil
@@ -241,6 +263,7 @@ import ThinCubeCore
         }
         control = nil; audio = nil; writing = false; controlFragments.reset(); audioFragments.reset(); snapshots.reset()
         for retry in subscriptionRetries.values { retry.cancel() }; subscriptionRetries.removeAll()
+        advertisementAtConnect = nil
         openTimeout?.cancel(); openTimeout = nil; opening?.resume(throwing: error); opening = nil
         let pending = requests; requests.removeAll(); for value in pending.values { value.resume(throwing: error) }
         for timer in requestTimers.values { timer.cancel() }; requestTimers.removeAll()
