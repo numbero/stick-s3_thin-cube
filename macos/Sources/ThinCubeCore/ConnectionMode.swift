@@ -34,6 +34,20 @@ public struct ConnectionEndpoint: Equatable, Sendable {
     public init(deviceID: String, host: String) { self.deviceID = deviceID; self.host = host }
 }
 
+public enum TransportSwitchRecovery {
+    public static let targetOnlyDuration: TimeInterval = 8
+    public static let rebootSettlingTime: TimeInterval = 2
+
+    public static func mode(target: ConnectionMode, preference: ConnectionMode, elapsed: TimeInterval,
+                            sourceDiscoveredAt: TimeInterval?) -> ConnectionMode {
+        // Ignore discoveries during the device's expected reboot. Give the
+        // requested radio time to come online before probing the old one.
+        guard preference == .automatic, elapsed >= targetOnlyDuration,
+              let sourceDiscoveredAt, sourceDiscoveredAt >= rebootSettlingTime else { return target }
+        return .automatic
+    }
+}
+
 public enum PairingCode {
     public static func isValid(_ value: String) -> Bool {
         value.utf8.count == 6 && value.utf8.allSatisfy { (48...57).contains($0) }

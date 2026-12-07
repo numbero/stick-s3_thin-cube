@@ -40,6 +40,27 @@ final class ConnectionModeTests: XCTestCase {
         XCTAssertEqual(resolve(.automatic, [other, wifi]), wifi)
     }
 
+    func testSwitchWaitsForTheRequestedTransportDespiteAnOppositeDiscovery() {
+        let toWiFi = TransportSwitchRecovery.mode(target: .wifi, preference: .automatic, elapsed: 2, sourceDiscoveredAt: 0.5)
+        let toBLE = TransportSwitchRecovery.mode(target: .ble, preference: .automatic, elapsed: 3, sourceDiscoveredAt: 2.5)
+        XCTAssertNil(resolve(toWiFi, [ble]))
+        XCTAssertNil(resolve(toBLE, [wifi], preferred: "ble"))
+        XCTAssertEqual(resolve(toWiFi, [ble, wifi]), wifi)
+        XCTAssertEqual(resolve(toBLE, [wifi, ble], preferred: "ble"), ble)
+    }
+
+    func testOnlyPostRestartRediscoveryAllowsAutomaticSwitchFallback() {
+        XCTAssertEqual(TransportSwitchRecovery.mode(target: .wifi, preference: .automatic, elapsed: 12, sourceDiscoveredAt: nil), .wifi)
+        XCTAssertEqual(TransportSwitchRecovery.mode(target: .wifi, preference: .automatic, elapsed: 12, sourceDiscoveredAt: 0.5), .wifi)
+        let fallback = TransportSwitchRecovery.mode(target: .wifi, preference: .automatic, elapsed: 12, sourceDiscoveredAt: 8)
+        XCTAssertEqual(resolve(fallback, [ble]), ble)
+        XCTAssertEqual(resolve(fallback, [ble, wifi]), wifi)
+    }
+
+    func testExplicitModeKeepsWaitingForTheRequestedTransport() {
+        XCTAssertEqual(TransportSwitchRecovery.mode(target: .ble, preference: .ble, elapsed: 15, sourceDiscoveredAt: 12), .ble)
+    }
+
     func testAuthorizationCodeIsExactlySixASCIIDigits() {
         XCTAssertTrue(PairingCode.isValid("001234"))
         for code in ["12345", "1234567", "12a456", "１２３４５６", "123 45", "123456\n"] {

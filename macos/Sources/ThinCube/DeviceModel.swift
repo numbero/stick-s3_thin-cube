@@ -70,6 +70,14 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
     struct PairingSession: Identifiable {
         let id: UUID, deviceName: String, transport: String
     }
+    private struct TransportIntent {
+        let id: String, target: String, previous: String
+        private let started = ProcessInfo.processInfo.systemUptime
+        var rebootStarted: TimeInterval?
+        var recoveryStarted: TimeInterval { rebootStarted ?? started }
+        var elapsed: TimeInterval { ProcessInfo.processInfo.systemUptime - recoveryStarted }
+        var sourceDiscovery: (device: FoundDevice, elapsed: TimeInterval)?
+    }
     struct BluetoothPairingHelp {
         let guidance: BLEPairingRecovery.Guidance
         let target: ConnectionTarget
@@ -240,7 +248,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
     private let pathMonitor = NWPathMonitor()
     private let bleAudio = BLEAudioDecoder()
     private var activeBLE = false, preferredTransport = "wifi", pathSatisfied = true
-    private var transportIntent: (id: String, target: String, previous: String, started: Date)?
+    private var transportIntent: TransportIntent?
     private var commitInFlight = false, lastSwitchRetry = Date.distantPast
     private var cachedCredential: (name: String, key: String)?
     private var pairingContinuation: CheckedContinuation<String, Error>?
@@ -301,6 +309,10 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         }
         discovery.ble.onDisconnect = { [weak self] reason in
             guard let self, self.activeBLE else { return }; self.connectionFailed(reason)
+        }
+        discovery.ble.onRadioReady = { [weak self] in
+            guard let self, self.connectionMode != .wifi || self.transportIntent?.target == "ble" else { return }
+            self.scheduleRecovery(immediate: true)
         }
         discovery.ble.onStage = { [weak self] stage in
             guard let self, self.activeBLE, self.connecting else { return }
@@ -459,6 +471,10 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         await beginConnection(automatic: false)?.value
     }
     private func retryBluetoothPairing(_ help: BluetoothPairingHelp) async {
+        if discovery.ble.waitingForRadio {
+            note = discovery.ble.permissionHint ?? "正在准备 Mac 蓝牙…"
+            return
+        }
         var selected = help.target
         if let fresh = discovery.ble.devices.first(where: { $0.id == selected.deviceID }) {
             selected.host = fresh.host
@@ -480,6 +496,11 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         if let endpoint { target = endpoint }
         else { refreshRecoveryAddress() }
         guard !target.host.isEmpty, transportIntent != nil || connectionMode.accepts(host: target.host) else { return nil }
+        guard endpoint != nil || switchTargetReady(target.host) else { return nil }
+        if target.host.hasPrefix("ble://"), discovery.ble.waitingForRadio {
+            if !deviceSleeping { note = discovery.ble.permissionHint ?? "正在准备 Mac 蓝牙…" }
+            return nil
+        }
         teardown(note: automatic ? "正在自动恢复连接…" : "正在连接…")
         host = target.host; connecting = true; voiceGate.waitForStandby(); attemptIsAutomatic = automatic
         let attempt = generation, selected = target
@@ -722,13 +743,18 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         guard ["wifi", "ble"].contains(desired), desired != currentTransport else { return }
         if desired == "ble", let hint = discovery.ble.permissionHint { note = hint; return }
         guard cachedCredential != nil else { note = "请先完成配对再切换连接方式。"; return }
-        let id = UUID().uuidString
-        transportIntent = (id, desired, currentTransport, Date()); preferredTransport = desired; switching = true; transportPhase = "正在请求切换…"
+        let id = UUID().uuidString, attempt = generation
+        transportIntent = TransportIntent(id: id, target: desired, previous: currentTransport)
+        preferredTransport = desired; switching = true; transportPhase = "正在请求切换…"
         // switching already blocks output. Rejection can leave the device
         // streaming, so it must not create a wait-for-standby stop latch.
         keys.release(); buffer.setSession(nil); bleAudio.reset()
         do { try await sendControl(["op": "transport_switch", "epoch": epoch, "target": desired, "requestId": id]) }
-        catch { connectionLost(note: "切换请求确认暂未收到，正在查找设备状态。") }
+        catch {
+            if generation == attempt, transportIntent?.id == id {
+                connectionLost(note: "切换请求确认暂未收到，正在查找设备状态。")
+            }
+        }
     }
     private func handleTransport(_ snapshot: DeviceStatus) {
         guard connected else { return }
@@ -746,9 +772,15 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         }
         guard let transaction = snapshot.transportTransaction, !transaction.requestId.isEmpty else { return }
         if transaction.phase == "pending" || transaction.phase == "trial" {
-            if transportIntent?.id != transaction.requestId { transportIntent = (transaction.requestId, transaction.target, transaction.previous, Date()) }
+            if transportIntent?.id != transaction.requestId {
+                transportIntent = TransportIntent(id: transaction.requestId, target: transaction.target, previous: transaction.previous)
+            }
             switching = true; keys.release(); buffer.setSession(nil); bleAudio.reset()
             if transaction.phase == "pending" {
+                if transportIntent?.rebootStarted == nil {
+                    transportIntent?.rebootStarted = ProcessInfo.processInfo.systemUptime
+                    transportIntent?.sourceDiscovery = nil
+                }
                 transportPhase = "设备正在重启，切换至 " + (transaction.target == "ble" ? "蓝牙" : "Wi-Fi")
                 preferredTransport = transaction.target
                 let id = generation
@@ -895,13 +927,12 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
             pendingCalibration = nil; calibrationBusy = false
             note = "本次校准没有收到设备确认，请检查连接后重试。"
         }
-        if let intent = transportIntent, switching, connected,
-           status?.transportTransaction?.requestId != intent.id,
-           now.timeIntervalSince(intent.started) > 4 {
-            if now.timeIntervalSince(intent.started) > 15 {
+        if let intent = transportIntent, switching, connected, status?.transportTransaction?.requestId != intent.id {
+            let elapsed = intent.elapsed
+            if elapsed > 15 {
                 switching = false; transportIntent = nil; preferredTransport = currentTransport; restoreConnectionMode()
                 transportPhase = "设备未确认切换，请重试。"; note = transportPhase
-            } else if now.timeIntervalSince(lastSwitchRetry) > 1 {
+            } else if elapsed > 4, now.timeIntervalSince(lastSwitchRetry) > 1 {
                 lastSwitchRetry = now
                 Task { [weak self] in try? await self?.sendControl(["op": "transport_switch", "epoch": self?.epoch ?? 0, "target": intent.target, "requestId": intent.id]) }
             }
@@ -1077,7 +1108,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
             let id = UUID().uuidString, previous = currentTransport
             _ = try await json("api/wifi", body: ["ssid": configuration.ssid, "password": configuration.password, "requestId": id])
             if status?.wifiProvisioning == true {
-                networkIntent = (id, previous, Date()); transportIntent = (id, "wifi", previous, Date())
+                networkIntent = (id, previous, Date()); transportIntent = TransportIntent(id: id, target: "wifi", previous: previous)
                 preferredTransport = "wifi"; switching = true
                 networkConfigurationNote = "正在验证 Wi-Fi。成功后使用新网络；失败后恢复原连接，配对和原网络会保留。"
             }
@@ -1257,19 +1288,14 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         scheduleRecovery(immediate: true)
     }
     private func refreshRecoveryAddress() {
-        let resolvingMode: ConnectionMode
+        let resolvingMode = recoveryMode(for: discovery.devices)
         if let intent = transportIntent {
             preferredTransport = intent.target
-            if Date().timeIntervalSince(intent.started) > 15 {
+            if intent.elapsed > 15 {
                 transportPhase = "已选择" + (intent.target == "ble" ? "蓝牙" : "Wi-Fi") + "，等待设备连接；可长按设备 B 键再次切换。"
             }
         }
-        if let intent = networkIntent {
-            resolvingMode = WiFiConfigurationRecovery.mode(elapsed: Date().timeIntervalSince(intent.started),
-                bluetoothRediscovered: discovery.devices.contains(where: { $0.id == target.deviceID && $0.host.hasPrefix("ble://") }))
-            preferredTransport = resolvingMode.rawValue
-        } else if transportIntent != nil && connectionMode != .automatic { resolvingMode = ConnectionMode(rawValue: preferredTransport) ?? .automatic }
-        else { resolvingMode = connectionMode }
+        if networkIntent != nil { preferredTransport = resolvingMode.rawValue }
         guard let id = target.deviceID else { return }
         let endpoints = recoveryEndpoints(discovery.devices, mode: resolvingMode)
         if let match = resolvingMode.endpoint(for: id, in: endpoints, preferredTransport: preferredTransport,
@@ -1292,11 +1318,20 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
             return WiFiConfigurationRecovery.mode(elapsed: Date().timeIntervalSince(intent.started),
                 bluetoothRediscovered: devices.contains(where: { $0.id == target.deviceID && $0.host.hasPrefix("ble://") }))
         }
-        return transportIntent == nil || connectionMode == .automatic ? connectionMode : (ConnectionMode(rawValue: preferredTransport) ?? .automatic)
+        guard let intent = transportIntent, let mode = ConnectionMode(rawValue: intent.target) else { return connectionMode }
+        let rediscovered = intent.sourceDiscovery.flatMap { devices.contains($0.device) ? $0.elapsed : nil }
+        return TransportSwitchRecovery.mode(target: mode, preference: connectionMode, elapsed: intent.elapsed,
+                                           sourceDiscoveredAt: rediscovered)
     }
     private func canUseRecoveryEndpoint(_ endpoint: ConnectionEndpoint, mode: ConnectionMode) -> Bool {
-        mode != .automatic || transportIntent != nil || networkIntent != nil ||
-            automaticFallback.accepts(endpoint, now: ProcessInfo.processInfo.systemUptime)
+        switchTargetReady(endpoint.host) && (mode != .automatic || transportIntent != nil || networkIntent != nil ||
+            automaticFallback.accepts(endpoint, now: ProcessInfo.processInfo.systemUptime))
+    }
+    private func switchTargetReady(_ address: String) -> Bool {
+        guard networkIntent == nil, let intent = transportIntent, intent.target == "ble", address.hasPrefix("ble://") else { return true }
+        // A recent Wi-Fi/BLE round trip can leave the BLE endpoint in the scan
+        // cache. Wait for a broadcast from the new boot before dialing it.
+        return discovery.ble.hasAdvertisement(for: address, since: intent.recoveryStarted + TransportSwitchRecovery.rebootSettlingTime)
     }
     private func recoveryEndpoints(_ devices: [FoundDevice], mode: ConnectionMode) -> [ConnectionEndpoint] {
         devices.map { ConnectionEndpoint(deviceID: $0.id, host: $0.host) }
@@ -1304,6 +1339,10 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
     }
     private func deviceAvailable(_ device: FoundDevice) {
         if device.id == target.deviceID { connectionDiagnostics.mark(.discovered, attempt: generation) }
+        if let intent = transportIntent, networkIntent == nil, device.id == target.deviceID,
+           ConnectionMode(rawValue: intent.previous)?.accepts(host: device.host) == true {
+            transportIntent?.sourceDiscovery = (device, intent.elapsed)
+        }
         if connecting, recovery.canAttempt, !switching, !updating,
            transportIntent == nil, networkIntent == nil, discovery.ble.permissionHint == nil,
            connectionProgress.attempt == generation,
@@ -1340,8 +1379,29 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         if connectionMode != .wifi || preferredTransport == "ble" { recovery.resume(.network) }
         if recovery.enabled { scheduleRecovery(immediate: true) }
     }
+    private func verifiedPreviousWiFi() async -> ConnectionTarget? {
+        // Bonjour can retain the same address across a restart. Only probe
+        // that address after the Bluetooth grace period and an absent target.
+        guard networkIntent == nil, connectionMode == .automatic, pathSatisfied,
+              let intent = transportIntent, intent.previous == "wifi", intent.target == "ble",
+              intent.elapsed >= TransportSwitchRecovery.targetOnlyDuration,
+              recoveryMode(for: discovery.devices) == .ble,
+              let deviceID = target.deviceID,
+              !discovery.ble.devices.contains(where: { $0.id == deviceID }),
+              let address = UserDefaults.standard.string(forKey: "wifiHost." + deviceID),
+              let base = try? makeBase(address) else { return nil }
+        let request = URLRequest(url: base.appendingPathComponent("api/info"), timeoutInterval: 1)
+        guard let (data, response) = try? await session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              transportIntent?.id == intent.id,
+              !discovery.ble.devices.contains(where: { $0.id == deviceID }),
+              let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              info["name"] as? String == deviceID, info["protocol"] as? Int == 1 else { return nil }
+        return ConnectionTarget(host: address, deviceID: deviceID)
+    }
     private func scheduleRecovery(immediate: Bool = false) {
-        guard recovery.canAttempt, !connected, !connecting, !updating, !target.host.isEmpty || networkIntent != nil else { return }
+        guard recovery.canAttempt, !connected, !connecting, !updating,
+              !target.host.isEmpty || transportIntent != nil || networkIntent != nil else { return }
         if reconnectTask != nil && !immediate { return }
         reconnectTask?.cancel()
         refreshRecoveryAddress()
@@ -1355,9 +1415,12 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         reconnectTask = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
             guard let self, !Task.isCancelled, self.generation == id, self.recovery.canAttempt else { return }
+            let endpoint = await self.verifiedPreviousWiFi()
+            guard !Task.isCancelled, self.generation == id, self.recovery.canAttempt else { return }
             self.reconnectTask = nil; self.reconnecting = false
-            if self.target.host.isEmpty, self.networkIntent != nil { self.scheduleRecovery(); return }
-            self.beginConnection(automatic: true)
+            if self.beginConnection(automatic: true, endpoint: endpoint) == nil, self.transportIntent != nil || self.networkIntent != nil {
+                self.scheduleRecovery()
+            }
         }
     }
     private func teardown(note message: String) {

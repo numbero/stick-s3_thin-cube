@@ -10,6 +10,7 @@ import ThinCubeCore
     var onStatus: ((Data) -> Void)?, onAudio: ((Data) -> Void)?, onDisconnect: ((Error) -> Void)?
     var onOpeningProgress: ((String) -> Void)?
     var onAvailable: ((FoundDevice) -> Void)?
+    var onRadioReady: (() -> Void)?
     var onStage: ((ConnectionTimeline.Stage) -> Void)?
     private var manager: CBCentralManager!
     private var peripherals: [UUID: CBPeripheral] = [:]
@@ -48,7 +49,17 @@ import ThinCubeCore
         }
         devices.removeAll { expired.contains($0) }
     }
+    func hasAdvertisement(for address: String, since earliest: TimeInterval) -> Bool {
+        guard let seen = lastSeen[address] else { return false }
+        return seen >= earliest && ProcessInfo.processInfo.systemUptime - seen <= discoveryLifetime
+    }
     var audioCapable: Bool { peripheral.map { $0.maximumWriteValueLength(for: .withResponse) >= 182 } ?? false }
+    var waitingForRadio: Bool {
+        switch manager.state {
+        case .poweredOff, .resetting, .unknown: return true
+        default: return false
+        }
+    }
     var permissionHint: String? {
         switch manager.state {
         case .poweredOn: return nil
@@ -58,9 +69,19 @@ import ThinCubeCore
         default: return "正在准备 Mac 蓝牙…"
         }
     }
+    private var radioError: ClientError? {
+        guard let hint = permissionHint else { return nil }
+        return waitingForRadio ? .transient(hint) : .message(hint)
+    }
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        if central.state == .poweredOn { central.scanForPeripherals(withServices: [Self.service], options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]) }
-        else { fail(ClientError.message(permissionHint ?? "蓝牙连接不可用"), notify: peripheral != nil); devices = []; lastSeen.removeAll(); peripherals.removeAll() }
+        if let error = radioError {
+            devices = []; lastSeen.removeAll(); peripherals.removeAll()
+            fail(error, notify: peripheral != nil)
+            expectedDisconnects.removeAll()
+        } else {
+            central.scanForPeripherals(withServices: [Self.service], options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+            onRadioReady?()
+        }
     }
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
         guard let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name, name.hasPrefix("ThinCube-") else { return }
@@ -84,10 +105,7 @@ import ThinCubeCore
             if manager.state != .unknown && manager.state != .resetting { break }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        guard manager.state == .poweredOn else {
-            if manager.state == .unknown || manager.state == .resetting { throw ClientError.transient("Mac 蓝牙正在准备，稍后自动重试。") }
-            throw ClientError.message(permissionHint ?? "蓝牙不可用")
-        }
+        if let error = radioError { throw error }
         guard let uuid = UUID(uuidString: String(address.dropFirst(6))),
               let found = peripherals[uuid] ?? manager.retrievePeripherals(withIdentifiers: [uuid]).first else { throw ClientError.transient("尚未发现 BLE 设备，请稍候或长按设备 B 切到 BLE。") }
         peripheral = found; found.delegate = self
@@ -224,6 +242,7 @@ import ThinCubeCore
         close(error: reported); callback?(reported)
     }
     private func connectionError(_ error: Error) -> Error {
+        if waitingForRadio, let unavailable = radioError { return unavailable }
         let value = error as NSError
         if value.domain == CBErrorDomain {
             if value.code == CBError.peerRemovedPairingInformation.rawValue {
