@@ -12,9 +12,34 @@ import ThinCubeCore
     func mark(_ stage: ConnectionTimeline.Stage, attempt: UUID) {
         if let row = timeline.mark(stage, attempt: attempt, now: ProcessInfo.processInfo.systemUptime) { write(row) }
     }
+    func setPhase(_ phase: ConnectionTimeline.Phase, attempt: UUID) {
+        timeline.setPhase(phase, attempt: attempt)
+    }
+    func captureError(_ error: ConnectionTimeline.ErrorCode, attempt: UUID) {
+        timeline.captureError(error, attempt: attempt)
+    }
+    func fail(attempt: UUID, error: Error?, phase: ConnectionTimeline.Phase? = nil,
+              reason: ConnectionTimeline.FailureReason = .connection) {
+        var code: ConnectionTimeline.ErrorCode?
+        var failureReason = reason
+        if let error {
+            switch error {
+            case ClientError.http(let status, _): code = .init(domain: .http, code: status)
+            case CredentialError.inaccessible(let status): code = .init(domain: .osStatus, code: Int(status))
+            case BLEPairingRecovery.Failure.pairingInformationRemoved: failureReason = .pairingInformationRemoved
+            case BLEPairingRecovery.Failure.openingTimedOut: failureReason = .timeout
+            default: code = .init(error)
+            }
+        }
+        if let row = timeline.fail(attempt: attempt, now: ProcessInfo.processInfo.systemUptime,
+                                   reason: failureReason, phase: phase, error: code) { write(row) }
+    }
+    func retryScheduled(after attempt: UUID, delay: TimeInterval) {
+        if let row = timeline.retryScheduled(after: attempt, delay: delay) { write(row) }
+    }
     var snapshot: [[String: Any]] {
-        timeline.records.map { ["attempt": $0.attempt.uuidString, "transport": $0.transport,
-                               "stage": $0.stage.rawValue, "elapsedMs": $0.elapsedMs, "stepMs": $0.stepMs] }
+        guard let data = try? JSONEncoder().encode(timeline.records) else { return [] }
+        return (try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]) ?? []
     }
     func http(_ record: ConnectionRequestTiming) {
         guard timeline.attempt == record.attempt else { return }

@@ -122,6 +122,55 @@ import ThinCubeCore
         XCTAssertNil(timeline.mark(.status, attempt: attempt, now: 15))
         XCTAssertEqual(timeline.records.count, 1)
     }
+
+    func testFailureUsesConnectionPhaseAndKeepsTheOriginalSystemCode() throws {
+        var timeline = ConnectionTimeline(); let attempt = UUID()
+        _ = timeline.begin(attempt: attempt, transport: "ble", now: 1)
+        _ = timeline.mark(.channel, attempt: attempt, now: 2)
+        _ = timeline.mark(.services, attempt: attempt, now: 3)
+        _ = timeline.mark(.characteristics, attempt: attempt, now: 4)
+        _ = timeline.mark(.audioReady, attempt: attempt, now: 5)
+        let original = NSError(domain: "CBATTErrorDomain", code: 15, userInfo: [NSLocalizedDescriptionKey: "private payload"])
+        timeline.captureError(try XCTUnwrap(ConnectionTimeline.ErrorCode(original)), attempt: attempt)
+        let record = try XCTUnwrap(timeline.fail(attempt: attempt, now: 6, reason: .connection))
+        let data = try JSONEncoder().encode(record)
+        let readback = try JSONDecoder().decode(ConnectionTimeline.Record.self, from: data)
+        XCTAssertEqual(readback.stage, .failed)
+        XCTAssertEqual(readback.failure?.phase, .subscription)
+        XCTAssertEqual(readback.failure?.error, .init(domain: .bluetoothATT, code: 15))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("private payload"))
+        XCTAssertNil(ConnectionTimeline.ErrorCode(NSError(domain: "private.domain", code: 15)))
+    }
+
+    func testRetryRecordOnlyReferencesTheFailedAttempt() throws {
+        var timeline = ConnectionTimeline(); let attempt = UUID()
+        _ = timeline.begin(attempt: attempt, transport: "wifi", now: 1)
+        XCTAssertNil(timeline.retryScheduled(after: attempt, delay: 1))
+        timeline.setPhase(.pairing, attempt: attempt)
+        XCTAssertNil(timeline.fail(attempt: UUID(), now: 2, reason: .connection))
+        let failed = try XCTUnwrap(timeline.fail(attempt: attempt, now: 2, reason: .connection))
+        XCTAssertEqual(failed.failure?.phase, .pairing)
+        let retry = try XCTUnwrap(timeline.retryScheduled(after: attempt, delay: 4))
+        XCTAssertEqual(retry.attempt, attempt)
+        XCTAssertEqual(retry.event, "retry_scheduled")
+        XCTAssertEqual(retry.delayMs, 4000)
+        XCTAssertNil(timeline.retryScheduled(after: UUID(), delay: 1))
+        XCTAssertNil(timeline.retryScheduled(after: attempt, delay: -1))
+        let replacement = UUID(); _ = timeline.begin(attempt: replacement, transport: "ble", now: 3)
+        XCTAssertNil(timeline.retryScheduled(after: attempt, delay: 1))
+        let next = try XCTUnwrap(timeline.fail(attempt: replacement, now: 4, reason: .timeout))
+        XCTAssertEqual(next.failure?.phase, .discovery)
+        XCTAssertNil(next.failure?.error)
+    }
+
+    func testLegacyTimelineRecordsStillDecode() throws {
+        let legacy = """
+        {"attempt":"EEEEEEEE-AAAA-1111-2222-999999999999","transport":"wifi","stage":"failed","elapsedMs":5000,"stepMs":4980}
+        """
+        let record = try JSONDecoder().decode(ConnectionTimeline.Record.self, from: Data(legacy.utf8))
+        XCTAssertEqual(record.stage, .failed)
+        XCTAssertNil(record.failure)
+    }
     private final class Gate {
         private var continuation: CheckedContinuation<Void, Never>?
         func wait() async { await withCheckedContinuation { continuation = $0 } }

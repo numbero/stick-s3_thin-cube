@@ -12,6 +12,7 @@ import ThinCubeCore
     var onAvailable: ((FoundDevice) -> Void)?
     var onRadioReady: (() -> Void)?
     var onStage: ((ConnectionTimeline.Stage) -> Void)?
+    var onFailureCode: ((ConnectionTimeline.ErrorCode) -> Void)?
     private var manager: CBCentralManager!
     private var peripherals: [UUID: CBPeripheral] = [:]
     private let discoveryLifetime: TimeInterval = 8
@@ -29,6 +30,7 @@ import ThinCubeCore
     private var nextRequest = 0, nextMessage: UInt16 = 0
     private var controlFragments = BLEFragments(), audioFragments = BLEFragments(maximum: 348, timeout: 0.2)
     private var subscriptionRetries: [CBUUID: Task<Void, Never>] = [:]
+    private var subscriptionErrors: [CBUUID: ConnectionTimeline.ErrorCode] = [:]
     private var snapshots = BLEStatusSnapshots()
     private func trace(_ text: String) {
         if ProcessInfo.processInfo.arguments.contains("--hardware-check") { print("[BLE] \(text)") }
@@ -76,7 +78,7 @@ import ThinCubeCore
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         if let error = radioError {
             devices = []; lastSeen.removeAll(); peripherals.removeAll()
-            fail(error, notify: peripheral != nil)
+            fail(error, notify: peripheral != nil, code: .init(domain: .bluetoothState, code: central.state.rawValue))
             expectedDisconnects.removeAll()
         } else {
             central.scanForPeripherals(withServices: [Self.service], options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
@@ -105,7 +107,10 @@ import ThinCubeCore
             if manager.state != .unknown && manager.state != .resetting { break }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        if let error = radioError { throw error }
+        if let error = radioError {
+            onFailureCode?(.init(domain: .bluetoothState, code: manager.state.rawValue))
+            throw error
+        }
         guard let uuid = UUID(uuidString: String(address.dropFirst(6))),
               let found = peripherals[uuid] ?? manager.retrievePeripherals(withIdentifiers: [uuid]).first else { throw ClientError.transient("尚未发现 BLE 设备，请稍候或长按设备 B 切到 BLE。") }
         peripheral = found; found.delegate = self
@@ -129,7 +134,9 @@ import ThinCubeCore
         onOpeningProgress?("正在建立加密蓝牙信道；若 macOS 弹出配对请求，请点击“配对”。已有配对通常自动完成。")
         openTimeout = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: 90_000_000_000) } catch { return }
-            self?.fail(ClientError.message("蓝牙信道未就绪。请完成 macOS 配对确认后点击“连接”重试。"), notify: false)
+            guard let self else { return }
+            let code = self.subscriptionErrors[self.controlID] ?? self.subscriptionErrors[self.audioID]
+            self.fail(ClientError.message("蓝牙信道未就绪。请完成 macOS 配对确认后点击“连接”重试。"), notify: false, code: code)
         }
         peripheral.discoverServices([Self.service])
     }
@@ -163,6 +170,7 @@ import ThinCubeCore
                [CBATTError.insufficientAuthentication.rawValue, CBATTError.insufficientEncryption.rawValue].contains(value.code) {
                 // macOS can return an ATT error before automatic encryption
                 // finishes. Retry within the existing bounded opening timeout.
+                subscriptionErrors[characteristic.uuid] = .init(domain: .bluetoothATT, code: value.code)
                 subscriptionRetries[characteristic.uuid]?.cancel()
                 subscriptionRetries[characteristic.uuid] = Task { [weak self] in
                     do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
@@ -174,6 +182,7 @@ import ThinCubeCore
             }
             fail(error, notify: false); return
         }
+        subscriptionErrors.removeValue(forKey: characteristic.uuid)
         subscriptionRetries.removeValue(forKey: characteristic.uuid)?.cancel()
         if characteristic.isNotifying { onStage?(characteristic.uuid == controlID ? .controlSubscribed : .audioSubscribed) }
         trace("subscribe \(characteristic.uuid == controlID ? "control" : "audio") enabled=\(characteristic.isNotifying)")
@@ -235,8 +244,9 @@ import ThinCubeCore
         else { writes[0].index += 1; if writes[0].index == writes[0].parts.count { writes.removeFirst().continuation.resume() } }
         pump()
     }
-    private func fail(_ error: Error, notify: Bool) {
+    private func fail(_ error: Error, notify: Bool, code: ConnectionTimeline.ErrorCode? = nil) {
         trace("failed: \(error.localizedDescription)")
+        if peripheral != nil, let code = code ?? ConnectionTimeline.ErrorCode(error) { onFailureCode?(code) }
         let callback = notify ? onDisconnect : nil
         let reported = connectionError(error)
         close(error: reported); callback?(reported)
@@ -282,6 +292,7 @@ import ThinCubeCore
         }
         control = nil; audio = nil; writing = false; controlFragments.reset(); audioFragments.reset(); snapshots.reset()
         for retry in subscriptionRetries.values { retry.cancel() }; subscriptionRetries.removeAll()
+        subscriptionErrors.removeAll()
         advertisementAtConnect = nil
         openTimeout?.cancel(); openTimeout = nil; opening?.resume(throwing: error); opening = nil
         let pending = requests; requests.removeAll(); for value in pending.values { value.resume(throwing: error) }

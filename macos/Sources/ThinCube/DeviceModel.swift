@@ -310,6 +310,10 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         discovery.ble.onDisconnect = { [weak self] reason in
             guard let self, self.activeBLE else { return }; self.connectionFailed(reason)
         }
+        discovery.ble.onFailureCode = { [weak self] code in
+            guard let self, self.activeBLE else { return }
+            self.connectionDiagnostics.captureError(code, attempt: self.generation)
+        }
         discovery.ble.onRadioReady = { [weak self] in
             guard let self, self.connectionMode != .wifi || self.transportIntent?.target == "ble" else { return }
             self.scheduleRecovery(immediate: true)
@@ -532,6 +536,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
                 bluetoothPairingRecovery.reset()
             }
             else { base = try makeBase(selected.host) }
+            connectionDiagnostics.setPhase(.deviceInfo, attempt: attempt)
             let info = try await json("api/info", authenticated: false)
             connectionDiagnostics.mark(.info, attempt: attempt)
             guard generation == attempt, !Task.isCancelled else { return }
@@ -601,7 +606,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
                         }
                     } catch {
                         guard let self, self.generation == id else { return }
-                        self.connectionLost(note: "连接中断，语音与快捷键已释放：" + error.localizedDescription)
+                        self.connectionLost(note: "连接中断，语音与快捷键已释放：" + error.localizedDescription, error: error)
                         return
                     }
                 }
@@ -614,6 +619,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         }
     }
     private func authenticate(secret: String, found: String, attempt: UUID) async throws -> [String: Any]? {
+        connectionDiagnostics.setPhase(.authentication, attempt: attempt)
         key = secret
         if activeBLE {
             do {
@@ -633,6 +639,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         return nil
     }
     private func authorizeDevice(found: String, attempt: UUID) async throws -> String {
+        connectionDiagnostics.setPhase(.pairing, attempt: attempt)
         if pairingV2 {
             do { _ = try await json("api/pair/begin", body: [:], authenticated: false) }
             catch ClientError.http(_, let error) where error == "pairing_not_open" {
@@ -752,7 +759,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         do { try await sendControl(["op": "transport_switch", "epoch": epoch, "target": desired, "requestId": id]) }
         catch {
             if generation == attempt, transportIntent?.id == id {
-                connectionLost(note: "切换请求确认暂未收到，正在查找设备状态。")
+                connectionLost(note: "切换请求确认暂未收到，正在查找设备状态。", error: error, phase: .transportSwitch)
             }
         }
     }
@@ -796,7 +803,11 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
                     guard let self else { return }
                     defer { if self.generation == id { self.commitInFlight = false } }
                     do { try await self.sendControl(["op": "transport_commit", "epoch": self.epoch, "requestId": transaction.requestId]) }
-                    catch { if self.generation == id { self.connectionLost(note: "确认切换时连接中断，正在恢复。") } }
+                    catch {
+                        if self.generation == id {
+                            self.connectionLost(note: "确认切换时连接中断，正在恢复。", error: error, phase: .transportSwitch)
+                        }
+                    }
                 }
             }
         } else if switching, let intent = transportIntent, transaction.requestId == intent.id {
@@ -946,7 +957,10 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
             if keys.isActive { keyDiagnostics.record("保护", "设备状态超过 400 ms 未更新，释放快捷键。") }
             keys.release(); buffer.setSession(nil)
         }
-        if now.timeIntervalSince(lastStatus) > 2 { connectionLost(note: "设备未响应，语音与快捷键已释放。"); return }
+        if now.timeIntervalSince(lastStatus) > 2 {
+            connectionLost(note: "设备未响应，语音与快捷键已释放。", reason: .statusTimeout)
+            return
+        }
         guard !sendingHeartbeat, now.timeIntervalSince(lastHeartbeat) >= (activeBLE ? 0.2 : 0.1), activeBLE || websocket != nil else { return }
         sendingHeartbeat = true; lastHeartbeat = now
         let id = generation
@@ -955,7 +969,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
             defer { if self?.generation == id { self?.sendingHeartbeat = false } }
             guard let self, self.generation == id else { return }
             do { try await self.sendControl(payload); self.connectionDiagnostics.mark(.heartbeatSent, attempt: id) }
-            catch { if self.generation == id { self.connectionLost(note: "控制连接中断，已释放快捷键。") } }
+            catch { if self.generation == id { self.connectionLost(note: "控制连接中断，已释放快捷键。", error: error) } }
         }
     }
     func command(_ op: String) async {
@@ -1233,11 +1247,16 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         recovery.suspend(.termination); pathMonitor.cancel()
         teardown(note: "")
     }
-    private func connectionLost(note message: String) {
+    private func connectionLost(note message: String, error: Error? = nil, phase: ConnectionTimeline.Phase? = nil,
+                                reason: ConnectionTimeline.FailureReason? = nil) {
+        let attempt = generation
+        let failed = error != nil || reason != nil
+        if failed { connectionDiagnostics.fail(attempt: attempt, error: error, phase: phase, reason: reason ?? .connection) }
         let asleep = sleepTracker.didDisconnect(now: ProcessInfo.processInfo.systemUptime)
         deviceSleeping = asleep
         teardown(note: asleep ? deviceSleepHint : message)
-        scheduleRecovery()
+        let delay = scheduleRecovery()
+        if failed, let delay { connectionDiagnostics.retryScheduled(after: attempt, delay: delay) }
     }
     private func connectionFailed(_ error: Error) {
         if activeBLE {
@@ -1245,7 +1264,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
                 if let guidance = bluetoothPairingRecovery.record(failure, host: target.host, now: ProcessInfo.processInfo.systemUptime) {
                     let stage: ConnectionTimeline.Stage = guidance == .confirmed ? .blePairingInvalid : .blePairingSuspected
                     connectionDiagnostics.mark(stage, attempt: generation)
-                    connectionDiagnostics.mark(.failed, attempt: generation)
+                    connectionDiagnostics.fail(attempt: generation, error: error)
                     recovery.requireUserAction()
                     sleepTracker.reset(); deviceSleeping = false
                     bluetoothPairingHelp = BluetoothPairingHelp(guidance: guidance, target: target)
@@ -1256,7 +1275,6 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
                 bluetoothPairingRecovery.reset()
             }
         }
-        connectionDiagnostics.mark(.failed, attempt: generation)
         let permanent: Bool
         switch error {
         case is CredentialError: permanent = true
@@ -1272,7 +1290,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
             }
             preferredTransport = preferredTransport == "ble" ? "wifi" : "ble"
         }
-        connectionLost(note: error.localizedDescription + (permanent ? " 请处理后点击“连接”重试。" : ""))
+        connectionLost(note: error.localizedDescription + (permanent ? " 请处理后点击“连接”重试。" : ""), error: error)
     }
     private func suspendRecovery(_ reason: ConnectionRecovery.Suspension, note message: String) {
         recovery.suspend(reason)
@@ -1399,10 +1417,10 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
               info["name"] as? String == deviceID, info["protocol"] as? Int == 1 else { return nil }
         return ConnectionTarget(host: address, deviceID: deviceID)
     }
-    private func scheduleRecovery(immediate: Bool = false) {
+    @discardableResult private func scheduleRecovery(immediate: Bool = false) -> TimeInterval? {
         guard recovery.canAttempt, !connected, !connecting, !updating,
-              !target.host.isEmpty || transportIntent != nil || networkIntent != nil else { return }
-        if reconnectTask != nil && !immediate { return }
+              !target.host.isEmpty || transportIntent != nil || networkIntent != nil else { return nil }
+        if reconnectTask != nil && !immediate { return nil }
         reconnectTask?.cancel()
         refreshRecoveryAddress()
         if preferredTransport == "ble" { recovery.resume(.network) }
@@ -1422,6 +1440,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
                 self.scheduleRecovery()
             }
         }
+        return delay
     }
     private func teardown(note message: String) {
         connectionDiagnostics.mark(.cancelled, attempt: generation)
