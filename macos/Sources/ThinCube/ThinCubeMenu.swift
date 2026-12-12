@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import ThinCubeCore
 
@@ -57,6 +58,7 @@ struct ThinCubeMenu: View {
         .padding(10)
         .frame(width: 320)
         .fixedSize(horizontal: false, vertical: true)
+        .background(MenuWindowBounds())
     }
 
     private var separator: some View { Divider().padding(.horizontal, 9).padding(.vertical, 5) }
@@ -113,6 +115,9 @@ struct ThinCubeMenu: View {
                     .buttonStyle(VoiceButtonStyle(stopping: state.action == .stop))
                     .fixedSize()
             }
+            // Reserve two lines for the stop acknowledgement. Resizing a
+            // MenuBarExtra can re-anchor it to a now-hidden status item.
+            .frame(minHeight: 32)
         }
         .padding(13)
         .background {
@@ -121,6 +126,44 @@ struct ThinCubeMenu: View {
             shape.fill(LinearGradient(colors: [state.icon.tint.opacity(0.14), .blue.opacity(0.045)],
                                       startPoint: .topLeading, endPoint: .bottomTrailing))
             shape.strokeBorder(.primary.opacity(0.07))
+        }
+    }
+}
+
+// Recovery links (e.g. a BlackHole warning) can still change the menu height.
+// Observe only the window hosting this menu, leaving other windows untouched.
+private struct MenuWindowBounds: NSViewRepresentable {
+    func makeNSView(context: Context) -> Observer { Observer() }
+    func updateNSView(_ view: Observer, context: Context) {}
+
+    final class Observer: NSView {
+        private var checkPending = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification,
+                         NSWindow.didChangeScreenNotification, NSWindow.didBecomeKeyNotification] {
+                center.removeObserver(self, name: name, object: nil)
+                if let window {
+                    center.addObserver(self, selector: #selector(scheduleCheck), name: name, object: window)
+                }
+            }
+            scheduleCheck()
+        }
+
+        @objc private func scheduleCheck() {
+            guard window != nil, !checkPending else { return }
+            checkPending = true
+            // Wait for SwiftUI to finish both resizing and repositioning.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.checkPending = false
+                guard let window = self.window, window.isVisible, let screen = window.screen else { return }
+                let top = screen.visibleFrame.maxY
+                guard window.frame.maxY > top else { return }
+                window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: top))
+            }
         }
     }
 }
