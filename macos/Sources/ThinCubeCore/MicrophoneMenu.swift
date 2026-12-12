@@ -16,35 +16,48 @@ public struct MicrophoneMenu: Equatable, Sendable {
         case start = "开始持续传音", stop = "停止本次传音"
     }
     public let icon: Icon
-    public let detail: String
+    public let source: Source?
+    public let outputLabel: String
+    public var detail: String { (source.map { $0.rawValue + " · " } ?? "") + outputLabel }
     public let action: Action
 
     public init(output: Output, source: Source?, allowed: Bool, starting: Bool, warning: Bool) {
         guard output != .offline, output != .muted else {
             icon = output == .offline ? .offline : .muted
-            detail = output.rawValue
+            self.source = nil
+            outputLabel = output.rawValue
             action = .start
             return
         }
         action = source != nil || starting ? .stop : .start
         let issue = warning || output == .interrupted || output == .silenced || output == .unavailable
-        if let source {
+        self.source = output == .stopped ? nil : source
+        if source != nil {
             icon = issue || output == .stopped ? .liveWarning : .live
-            detail = output == .stopped ? "Mac 已停止输出，等待设备确认" : source.rawValue + " · " + output.rawValue
+            outputLabel = output == .stopped ? "Mac 已停止输出，等待设备确认" : output.rawValue
         } else if !allowed {
             icon = .ready
-            detail = "未允许向 Mac 传音"
+            outputLabel = "未允许向 Mac 传音"
         } else {
             icon = issue ? .warning : .ready
-            detail = starting ? "正在请求持续传音…" : output.rawValue
+            outputLabel = starting ? "正在请求持续传音…" : output.rawValue
         }
     }
 
-    public static func title(name: String, power: PowerTelemetry?) -> String {
-        guard let power else { return name }
-        let level = (0...100).contains(power.percent) ? "\(power.percent)%" : "--%"
-        let label = power.low ? "低电量 " : "电量 "
-        let supply = power.source == 1 ? (power.chargeKnown && power.charging ? " · 充电中" : " · USB 供电") : ""
-        return name + " · " + label + level + supply
+    public struct Battery: Equatable, Sendable {
+        public let percent: Int?
+        public let low, charging, pluggedIn: Bool
+        public init(_ power: PowerTelemetry) {
+            percent = (0...100).contains(power.percent) ? power.percent : nil
+            low = power.low
+            pluggedIn = power.source == 1
+            charging = pluggedIn && power.chargeKnown && power.charging
+        }
+        public var reading: String { percent.map { "\($0)%" } ?? "--%" }
+        public var supply: String? { pluggedIn ? (charging ? "充电中" : "USB 供电") : nil }
+        public var canAnimateCharge: Bool { charging && (1..<100).contains(percent ?? 0) }
+        public var description: String {
+            (low ? "低电量 " : "电量 ") + reading + (supply.map { " · " + $0 } ?? "")
+        }
     }
 }

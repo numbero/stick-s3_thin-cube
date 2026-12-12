@@ -57,22 +57,38 @@ final class MicrophoneMenuTests: XCTestCase {
     }
 
     func testPowerUsesDisplayReadingAndOnlyReportsConfirmedCharging() throws {
-        func title(_ percent: Int, usb: Bool = false, known: Bool = true,
-                   charging: Bool = false, low: Bool = false) throws -> String {
+        func battery(_ percent: Int, usb: Bool = false, known: Bool = true,
+                   charging: Bool = false, low: Bool = false) throws -> MicrophoneMenu.Battery {
             let fields: [String: Any] = ["boot": 7, "ms": 1000, "rawMv": 3890, "medianMv": 3890,
                 "filteredMv": 3890, "percent": percent, "otaPercent": 65, "source": usb ? 1 : 0,
                 "vinMv": usb ? 5000 : 0, "charging": charging, "chargeKnown": known, "low": low,
                 "cutoffMv": 2500, "failures": 0]
             let power = try JSONDecoder().decode(PowerTelemetry.self, from: JSONSerialization.data(withJSONObject: fields))
-            return MicrophoneMenu.title(name: "ThinCube", power: power)
+            return MicrophoneMenu.Battery(power)
         }
-        XCTAssertEqual(MicrophoneMenu.title(name: "ThinCube", power: nil), "ThinCube")
-        XCTAssertEqual(try title(82), "ThinCube · 电量 82%")
-        XCTAssertEqual(try title(0, low: true), "ThinCube · 低电量 0%")
-        XCTAssertEqual(try title(-1), "ThinCube · 电量 --%")
-        XCTAssertEqual(try title(101), "ThinCube · 电量 --%")
-        XCTAssertEqual(try title(82, usb: true, charging: true), "ThinCube · 电量 82% · 充电中")
-        XCTAssertEqual(try title(82, usb: true, known: false, charging: true), "ThinCube · 电量 82% · USB 供电")
-        XCTAssertEqual(try title(100, usb: true), "ThinCube · 电量 100% · USB 供电")
+        XCTAssertEqual(try battery(82).description, "电量 82%")
+        XCTAssertEqual(try battery(0, low: true).description, "低电量 0%")
+        XCTAssertEqual(try battery(-1).reading, "--%")
+        XCTAssertEqual(try battery(101).reading, "--%")
+        let active = try battery(82, usb: true, charging: true)
+        XCTAssertEqual(active.description, "电量 82% · 充电中")
+        XCTAssertTrue(active.canAnimateCharge)
+        XCTAssertEqual(try battery(82, usb: true, known: false, charging: true).description, "电量 82% · USB 供电")
+        XCTAssertEqual(try battery(100, usb: true).description, "电量 100% · USB 供电")
+        for state in try [battery(76, usb: true), battery(76, usb: true, known: false, charging: true),
+                          battery(50, charging: true), battery(100, usb: true, charging: true),
+                          battery(-1, usb: true, charging: true), battery(0, usb: true, charging: true)] {
+            XCTAssertFalse(state.canAnimateCharge)
+        }
+    }
+
+    func testPanelSeparatesConnectionSourceFromOutputState() {
+        let active = menu(.playing, .manual)
+        XCTAssertEqual(active.source, .manual)
+        XCTAssertEqual(active.outputLabel, "正在输出")
+        XCTAssertEqual(menu(.interrupted, .inverted).source, .inverted)
+        for state in [MicrophoneMenu.Output.muted, .offline, .stopped] {
+            XCTAssertNil(menu(state, .manual).source)
+        }
     }
 }

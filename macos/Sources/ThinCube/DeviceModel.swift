@@ -251,16 +251,16 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         return MicrophoneMenu(output: audioState, source: source, allowed: status?.allowed == true,
                               starting: voiceGate.pendingStart != nil, warning: blackHole?.warning != nil)
     }
-    var menuStatus: String {
+    var menuNotice: String? {
         if phoneUpgradeActive { return "手机升级 · 等待重新连接" }
         if pairingRequired { return "等待设备配对" }
         if switching { return "正在切换连接方式…" }
         if updating { return "固件升级中…" }
         if deviceSleeping { return "设备休眠中" }
         if connecting { return "正在连接设备…" }
-        guard connected else { return "设备未连接" }
-        return transportLabel + " · " + microphoneMenu.detail
+        return connected ? nil : "设备未连接"
     }
+    var menuStatus: String { menuNotice ?? (transportLabel + " · " + microphoneMenu.detail) }
     let keys = KeyInjector()
     let keyDiagnostics = KeyDiagnostics()
     private let powerDiagnostics = PowerDiagnostics()

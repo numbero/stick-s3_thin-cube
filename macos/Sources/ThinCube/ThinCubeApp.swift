@@ -11,6 +11,7 @@ import ThinCubeCore
         } label: {
             MenuBarIndicator(model: delegate.model)
         }
+        .menuBarExtraStyle(.window)
     }
 }
 
@@ -22,7 +23,7 @@ private struct MenuBarIndicator: View {
     }
 }
 
-private struct VoiceActionButton: View {
+struct VoiceActionButton: View {
     @ObservedObject var model: DeviceModel
     var body: some View {
         let action = model.microphoneMenu.action
@@ -40,47 +41,6 @@ private struct VoiceActionButton: View {
             }
         }
         .disabled(action == .stop ? !model.canStopVoice : !model.canStartVoice)
-    }
-}
-
-private struct ThinCubeMenu: View {
-    @ObservedObject var model: DeviceModel
-    @ObservedObject var presentation: AppPresentation
-    var body: some View {
-        Text(verbatim: MicrophoneMenu.title(name: model.name, power: model.connected ? model.status?.power : nil))
-        Text(verbatim: model.menuStatus)
-        Divider()
-        VoiceActionButton(model: model)
-        if model.connected, model.blackHole?.warning != nil {
-            Button("检查 BlackHole 音量与状态…") { presentation.showMainWindow(pane: .voice) }
-        }
-        if model.pairingRequired {
-            Button("完成配对…") { presentation.showMainWindow(pane: .device) }
-        } else if model.bluetoothPairingHelp != nil {
-            Button("恢复蓝牙连接…") { presentation.showMainWindow(pane: .device) }
-        }
-        Toggle("启用麦克风", isOn: Binding(
-            get: { model.microphoneEnabled },
-            set: { value in Task { await model.setMicrophoneEnabled(value) } }
-        )).disabled(!model.canEditDeviceSettings)
-        Button(model.restoringVolume ? "正在确认 BlackHole 音量…" : "恢复标准音量（BlackHole 100%）") {
-            model.restoreStandardVolume()
-        }
-        .disabled(!model.canRestoreStandardVolume)
-        .help("将 BlackHole 共享音量恢复到 0 dB（100%），所有使用它的应用都会受到影响。")
-        Toggle("启用扬声器", isOn: Binding(
-            get: { model.speakerEnabled },
-            set: { value in Task { await model.setSpeakerEnabled(value) } }
-        )).disabled(!model.canEditDeviceSettings || model.status?.soundVolume == nil)
-        Divider()
-        Toggle("仅在菜单栏显示", isOn: Binding(get: { presentation.menuBarOnly }, set: { presentation.setMenuBarOnly($0) }))
-        LaunchAtLoginToggle(settings: presentation.loginItemSettings) {
-            presentation.showMainWindow(pane: .settings)
-        }
-        Divider()
-        Button("详细设置…") { presentation.showMainWindow() }
-        Divider()
-        Button("退出") { model.shutdown(); NSApp.terminate(nil) }
     }
 }
 
