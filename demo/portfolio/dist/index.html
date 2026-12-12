@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17191b">
+  <meta name="description" content="ThinCube 交互实验室 — 一台掌上伙伴，一次屏幕之外的交互探索。可离线体验的产品与工程作品。">
+  <title>ThinCube — 交互实验室</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%2317191b'/%3E%3Cpath d='M9 12h22v16H9zM6 17h3v6H6zm25 0h3v6h-3zM10 28h3v5h-3zm7 0h3v5h-3zm6 0h3v5h-3zm5 0h3v5h-3z' fill='%23d97757'/%3E%3Cpath d='M13 17h3v4h-3zm12 0h3v4h-3z' fill='%23140e0a'/%3E%3C/svg%3E">
+  <style>
+@charset "UTF-8";
+/* Product palette: graphite workspace, warm amber controls, terracotta personality.
+   Green is reserved for connection and live audio; hardware materials stay authentic. */
+:root{
+  --bg:#17191b;--paper:#202326;--surface-raised:#2a2d30;--surface-inset:#1b1e20;--stage:#22262a;
+  --ink:#f0ede6;--muted:#a6aaa8;--text-secondary:#c4c0b8;--text-faint:#878e8e;
+  --line:#3b3f42;--line-soft:#303538;--amber:#f8b000;--amber-hover:#ffc94d;--amber-soft:#3c3120;
+  --accent:#d97757;--status:#3ddc97;--status-offline:#858b8d;--status-soft:#213c32;--danger:#f09076;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color-scheme:dark;font-family:var(--sans);color:var(--ink);background:var(--bg);font-synthesis:none
+}
+*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}button,a,input,select{-webkit-tap-highlight-color:transparent}button{cursor:pointer;color:inherit}button{border:0;background:none}a{color:inherit;text-decoration:none}button:disabled{cursor:not-allowed;opacity:.4}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:4px}button,input{touch-action:manipulation}[hidden]{display:none!important}svg{width:19px;height:19px;display:block;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}input[type=range]{accent-color:var(--amber);cursor:pointer}button{transition:background .18s,color .18s,box-shadow .18s,transform .18s}button:active{transform:translateY(1px)}.site-shell{max-width:1440px;padding:0 56px;margin:auto}.site-header{height:90px;display:flex;align-items:center;border-bottom:1px solid var(--line);gap:24px}.brand{display:flex;align-items:center;gap:9px;font-size:23px;font-weight:690;letter-spacing:-.9px}.brand-symbol{width:30px;height:33px;border:1.7px solid currentColor;border-radius:9px;display:grid;place-items:center;font:28px var(--mono);transform:rotate(-9deg);margin-right:4px}.brand-separator{height:17px;width:1px;background:var(--line);margin:0 7px 0 10px}.brand-note{font-size:12px;letter-spacing:1px;font-weight:450;color:var(--text-secondary)}.page-nav{display:flex;gap:28px;margin:auto;font-size:13px}.nav-link{height:90px;position:relative;padding:0 3px;color:var(--text-secondary)}.nav-link.active{font-weight:600;color:var(--ink)}.nav-link.active:after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:2px;background:var(--amber)}.header-end{display:flex;align-items:center;gap:20px}.offline-badge{font-size:11px;color:var(--text-secondary);display:flex;align-items:center;gap:7px}.offline-badge>span,.status-dot,.linked-badge>span{display:inline-block;width:6px;height:6px;background:var(--status);border-radius:50%;flex-shrink:0}.icon-button{width:28px;height:28px;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;font-size:13px}.icon-button:hover{background:var(--surface-raised)}.intro{padding:40px 0 32px;display:flex;align-items:center;justify-content:space-between;gap:24px}.eyebrow{font:9px var(--mono);letter-spacing:1.4px;color:var(--text-secondary);display:flex;align-items:center;gap:9px}.tiny-square{width:5px;height:5px;background:var(--accent)}h1,h2,h3,p{margin:0}h1{font-size:39px;font-weight:560;line-height:1.45;letter-spacing:-1.7px;margin:11px 0 12px}h1>span{color:var(--accent)}.intro p{font-size:13px;color:var(--text-secondary);letter-spacing:.2px}.intro-actions{display:flex;align-items:center;flex-direction:column;gap:13px;padding:18px 0 0}.button{height:42px;padding:0 19px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;gap:12px;font-size:12px;font-weight:550;white-space:nowrap}.primary{background:var(--amber-soft);color:var(--bg);box-shadow:0 2px 3px #00000040}.primary:hover{background:var(--amber);box-shadow:0 3px 8px #00000040}.button-meta{font-size:9px;opacity:.55;font-weight:400;border-left:1px solid #ffffff30;padding-left:12px}.play-triangle{width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:6px solid #e7ede6}.text-button{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-secondary);padding:4px}.text-button:hover{color:var(--ink)}.text-button svg{width:13px;height:13px}.lab{background:var(--paper);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 8px 25px #00000040}.lab-toolbar{height:46px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;border-bottom:1px solid var(--line)}.lab-title{display:flex;align-items:center;gap:10px;font-size:10px}.lab-title strong{font:9px var(--mono);letter-spacing:1.5px;color:var(--ink)}.lab-title>span:last-child{color:var(--muted);font-size:10px;border-left:1px solid var(--line);padding-left:12px;margin-left:2px}.lab-tools{display:flex;gap:18px;align-items:center}.simulation-label{font-size:10px;color:var(--muted)}.lab-tools>.text-button{font-size:10px;padding-left:18px;border-left:1px solid var(--line)}.scenario-tabs{display:grid;grid-template-columns:repeat(4,1fr);padding:0 24px;background:var(--paper);border-bottom:1px solid var(--line);height:65px}.scenario-tab{position:relative;display:flex;align-items:center;justify-content:center;gap:9px;font-size:12px;color:var(--muted);white-space:nowrap}.scenario-tab .tab-num{font:9px var(--mono);color:var(--muted)}.scenario-tab svg{width:17px;height:17px}.tab-sub{position:absolute;bottom:9px;font:8px var(--mono);letter-spacing:.3px;opacity:0;transition:opacity .2s}.scenario-tab.active{color:var(--amber);font-weight:600;padding-bottom:10px}.scenario-tab.active .tab-num{color:var(--amber)}.scenario-tab.active:after{position:absolute;content:"";left:20px;right:20px;height:2px;background:var(--amber);bottom:-1px}.scenario-tab.active .tab-sub{opacity:1}.scenario-tab:hover{background:#33302a}.playground{display:grid;grid-template-columns:44% 56%}.hardware-panel{padding:24px 28px 17px;background:var(--stage);border-right:1px solid var(--line);position:relative}.panel-caption{display:flex;align-items:center;justify-content:space-between;gap:8px}.overline{font:8px var(--mono);letter-spacing:1.7px;color:var(--muted)}.hardware-tag{font:8px var(--mono);color:var(--muted);letter-spacing:.2px}.device-stage{height:365px;position:relative;display:flex;align-items:center;justify-content:center;background-image:radial-gradient(#a99a7d26 .7px,transparent .7px);background-size:15px 15px;isolation:isolate;touch-action:none}.device-stage:before{content:"";width:270px;height:270px;border:1px solid var(--line-soft);position:absolute;border-radius:50%;z-index:-1}.device-stage:after{content:"";width:190px;height:190px;border:1px solid var(--line-soft);position:absolute;border-radius:50%;z-index:-1}.stage-coordinate{font:7px var(--mono);letter-spacing:1px;color:var(--muted);position:absolute;left:1px}.coord-top{top:27px}.coord-bottom{bottom:24px}.device-rotator{width:165px;height:325px;transform:rotate(-8deg);transition:transform .8s cubic-bezier(.25,.85,.3,1);position:relative;z-index:2}.device{width:165px;height:325px;border-radius:16px;background:linear-gradient(105deg,#777d80 0,#50565c 8%,#5d6369 24%,#474e55 67%,#393f46 96%,#697078);box-shadow:inset 1px 1px 1px #ffffff8c,inset -3px 0 2px #11182370,5px 6px 4px #1d253523,14px 19px 24px #22302a20;position:relative;border:1px solid #6b7275}.device:after{content:"";position:absolute;inset:3px;border-radius:13px;pointer-events:none;border:1px solid #ffffff17;background:repeating-linear-gradient(135deg,transparent,transparent 2px,#ffffff02 2px,#ffffff02 3px)}.device-top{height:25px;display:flex;align-items:center;justify-content:center;gap:24px}.device-top span{width:5px;height:5px;border-radius:50%;background:#303841;box-shadow:0 1px #ffffff35}.device-top i{width:15px;height:2px;background:#363d43;box-shadow:0 1px #ffffff25}.device-display{position:absolute;left:19px;top:28px;width:124px;height:219px;border:3px solid #282e33;background:#0d0d0d;border-radius:4px;box-shadow:0 -1px 1px #14181b,inset 1px 1px 3px #000,0 1px #9da2a456;overflow:hidden}.device-display canvas{width:100%;height:100%;display:block;image-rendering:pixelated;position:relative;z-index:1}.screen-glass{position:absolute;inset:0;pointer-events:none;background:linear-gradient(118deg,#ffffff04,transparent 35%,transparent 68%,#ffffff04);z-index:2}.device-back{position:absolute;inset:0;background:#484e55;z-index:4;display:none;align-items:center;justify-content:center;flex-direction:column;gap:9px;color:#858b8e;font:9px var(--mono);letter-spacing:2px}.device-back span:last-child{font-size:5px;letter-spacing:1px}.hardware-a{position:absolute;left:36px;top:263px;width:90px;height:27px;border-radius:7px;background:linear-gradient(#2cacf0,#0286d2 38%,#0871b2);box-shadow:inset 0 1px #5bc6fd,0 3px #204765,0 4px 1px #101a2540;border:1px solid #156b98;z-index:6}.hardware-a span{font:9px var(--mono);color:#b0e3ff8a}.hardware-a:active,.hardware-a.held{background:#08699f;box-shadow:inset 0 1px 4px #004674;transform:translateY(2px)}.hardware-b{position:absolute;right:-5px;top:85px;width:6px;height:47px;border-radius:0 3px 3px 0;background:linear-gradient(90deg,#212b35,#91989d);box-shadow:1px 0 1px #17232a;z-index:4;touch-action:none}.hardware-b:before{content:"";position:absolute;inset:-8px -15px}.hardware-b span{position:absolute;left:12px;top:16px;font:8px var(--mono);color:#98a18e;transform:rotate(8deg)}.hardware-b.held{background:#293a44}.device-brand{position:absolute;bottom:12px;text-align:center;width:100%;font:600 8px var(--sans);letter-spacing:1px;color:#acb1b0}.device-brand span{font-weight:400;font-size:5px;margin-left:2px}.device-bottom{position:absolute;bottom:-3px;left:51px;width:60px;height:4px;background:#2d3339;border-radius:0 0 3px 3px}.device-bottom span{width:25px;height:3px;background:#1b242a;position:absolute;left:18px}.device-shadow{width:150px;height:20px;position:absolute;bottom:10px;background:#00000066;border-radius:50%;filter:blur(10px);transition:width .6s,opacity .6s}.device-callout{position:absolute;right:0;bottom:63px;display:flex;align-items:center;gap:7px;color:var(--text-secondary);font-size:9px;z-index:3;pointer-events:none}.device-callout strong{font:8px var(--mono);border:1px solid var(--line);padding:2px 4px;border-radius:3px;margin-right:3px}.callout-line{display:block;width:30px;height:1px;background:var(--muted);position:relative}.callout-line:before{content:"";width:3px;height:3px;background:var(--muted);position:absolute;left:0;top:-1px;border-radius:50%}.pose-controls{display:flex;align-items:center;justify-content:center;background:var(--surface-raised);border:1px solid var(--line);border-radius:8px;padding:4px;gap:4px;max-width:336px;margin:0 auto}.pose-button{display:flex;align-items:center;justify-content:center;gap:6px;height:30px;flex:1;border-radius:5px;font-size:10px;color:var(--text-secondary)}.pose-button svg{height:14px;width:14px}.pose-button.active{background:var(--surface-raised);color:var(--amber);box-shadow:0 1px 4px #00000040}.pose-button:hover{background:#363a3e}.hardware-hint{display:flex;align-items:center;gap:6px;justify-content:center;font-size:9px;min-height:32px;color:var(--text-secondary)}.hardware-hint svg{width:12px;height:12px}.sleep-caption{position:absolute;bottom:10px;display:flex;align-items:center;gap:7px;font-size:10px;color:var(--text-secondary)}.tilt-controls{display:grid;grid-template-columns:56px 1fr;gap:7px;align-items:center;font-size:9px;color:var(--text-secondary);margin:5px auto;max-width:300px}.tilt-controls input{height:12px;width:100%;margin:0}.software-panel{padding:24px 28px 18px;display:flex;flex-direction:column;min-width:0}.linked-badge{font-size:8px;color:var(--text-secondary);display:flex;align-items:center;gap:5px}.linked-badge>span{width:4px;height:4px;background:var(--status)}.mac-window{border:1px solid var(--line);border-radius:9px;overflow:hidden;box-shadow:0 9px 22px #00000040,0 2px 4px #00000040;margin-top:24px;background:var(--paper)}.mac-titlebar{height:34px;background:linear-gradient(#303438,#282c30);border-bottom:1px solid var(--line);display:flex;align-items:center;position:relative;justify-content:center;font-size:10px;font-weight:600;color:var(--text-secondary)}.traffic-lights{display:flex;gap:5px;position:absolute;left:12px}.traffic-lights i{width:7px;height:7px;border-radius:50%;background:#ed9b92;border:1px solid #d9817980}.traffic-lights i:nth-child(2){background:#e8c681;border-color:#ccac6880}.traffic-lights i:nth-child(3){background:#a5c499;border-color:#8fae8380}.mac-window-label{position:absolute;right:12px;font:7px var(--mono);color:var(--muted);font-weight:400}.mac-body{display:flex;min-height:275px;height:275px}.mac-sidebar{width:108px;flex-shrink:0;background:var(--surface-raised);border-right:1px solid var(--line);padding:16px 8px;display:flex;flex-direction:column;gap:6px}.app-mark{height:33px;margin-bottom:9px;padding-left:10px;color:var(--accent)}.app-mark svg{width:24px;height:24px}.mac-nav{display:flex;align-items:center;gap:8px;font-size:10px;height:28px;padding:0 10px;border-radius:5px;color:var(--text-secondary);text-align:left;flex-shrink:0}.mac-nav svg{width:12px;height:12px}.mac-nav.active{background:var(--amber-soft);color:var(--amber);font-weight:550}.mac-nav:hover{background:var(--surface-raised)}.sidebar-foot{margin-top:auto;display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding-left:8px;font-size:8px;color:var(--text-secondary)}.sidebar-foot .status-dot{height:4px;width:4px}.sidebar-foot small{width:100%;font-size:7px;color:var(--muted);margin-top:3px}.mac-detail{padding:21px 20px 14px;flex:1;min-width:0;overflow-y:auto;scrollbar-width:thin}.pane-heading{font-size:16px;font-weight:580;letter-spacing:-.6px;display:flex;align-items:center;justify-content:space-between}.pane-heading>span{font-size:8px;color:var(--text-secondary);background:var(--amber-soft);border:1px solid var(--line);border-radius:4px;padding:3px 6px;font-weight:400;letter-spacing:0}.pane-description{font-size:8px;color:var(--text-secondary);margin:6px 0 15px}.device-summary{display:flex;gap:10px;align-items:center;background:var(--surface-raised);border:1px solid var(--line);padding:10px;border-radius:6px;margin-bottom:11px}.summary-device{width:22px;height:39px;background:#555e61;border-radius:4px;border:1px solid #87938a;position:relative;transform:rotate(-8deg);margin:0 3px}.summary-device:before{content:"";position:absolute;inset:4px 4px 11px;background:#15221b;border:1px solid #7c857a}.summary-device:after{content:"";position:absolute;bottom:5px;left:5px;right:5px;height:3px;background:#1793d0;border-radius:1px}.summary-info strong{font-size:10px;font-weight:550;display:block}.summary-info small{font-size:8px;color:var(--text-secondary);display:block;margin-top:4px}.summary-info+.battery-value{margin-left:auto;font:10px var(--mono);color:var(--text-secondary)}.setting-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px;border-bottom:1px solid var(--line-soft);font-size:9px;color:var(--text-secondary)}.setting-row:last-child{border-bottom:0}.setting-row>span:first-child{display:flex;align-items:center;gap:5px}.setting-row .setting-value{color:var(--text-secondary);font-size:8px}.setting-row strong{font-weight:500}.switch{width:25px;height:14px;border-radius:20px;background:var(--line);padding:2px;flex-shrink:0;position:relative;display:inline-block}.switch:after{content:"";position:absolute;width:10px;height:10px;left:2px;top:2px;border-radius:50%;background:var(--surface-raised);box-shadow:0 1px 2px #0001;transition:transform .2s}.switch[aria-checked=true]{background:var(--amber)}.switch[aria-checked=true]:after{transform:translateX(11px)}.small-button{border:1px solid var(--line);border-radius:4px;padding:4px 8px;font-size:8px;color:var(--text-secondary);background:var(--paper)}.small-button:hover{background:var(--surface-raised)}.inline-range{display:flex;align-items:center;gap:6px;font:8px var(--mono);color:var(--text-secondary)}.inline-range input{width:75px;height:4px}.segmented-small{display:flex;gap:3px;padding:2px;background:var(--surface-raised);border-radius:4px}.segmented-small button{font-size:8px;padding:3px 6px;color:var(--text-secondary);border-radius:3px}.segmented-small button.active{background:var(--surface-raised);color:var(--ink);box-shadow:0 1px 2px #0001}.mac-status{height:25px;background:var(--surface-inset);border-top:1px solid var(--line-soft);padding:0 12px;display:flex;align-items:center;justify-content:space-between;font-size:7px;color:var(--text-secondary)}.mac-status>span:first-child{display:flex;align-items:center;gap:5px}.mac-status .status-dot{height:4px;width:4px}.waveform-box{height:43px;display:flex;align-items:center;justify-content:center;gap:3px;background:var(--surface-raised);border:1px solid var(--line-soft);border-radius:5px;position:relative;margin-bottom:8px;overflow:hidden}.waveform-box i{display:block;width:2px;background:var(--muted);height:3px;border-radius:2px;transition:height .1s}.waveform-box.active i{background:var(--status)}.waveform-label{position:absolute;left:9px;top:6px;font:6px var(--mono);color:var(--text-secondary);letter-spacing:.3px}.voice-caption{font-size:7px;color:var(--text-secondary);margin:4px 0 9px;text-align:right}.key-combo{font:8px var(--mono);display:flex;gap:3px}.key-combo kbd,kbd{font-family:var(--mono);font-weight:400;border:1px solid var(--line);background:var(--surface-inset);border-radius:3px;padding:2px 4px;box-shadow:0 1px 0 var(--line-soft);font-size:8px;color:var(--text-secondary)}.key-select{font:8px var(--mono);border:1px solid var(--line);background:var(--surface-raised);color:var(--text-secondary);border-radius:4px;padding:4px;max-width:100px}.shortcut-demo{display:flex;gap:6px;margin-top:13px}.shortcut-token{flex:1;border:1px solid var(--line);background:var(--surface-raised);border-radius:5px;padding:8px;text-align:center;font:8px var(--mono);color:var(--text-secondary);transition:background .15s}.shortcut-token.active{background:var(--amber-soft);color:var(--ink);border-color:#b6a07b;box-shadow:0 0 0 2px var(--status-soft)}.shortcut-token small{display:block;font:6px var(--sans);margin-top:4px}.pair-card{border:1px dashed var(--line);border-radius:7px;text-align:center;padding:16px 10px;margin-top:18px}.pair-card svg{margin:0 auto 9px;width:24px;height:24px;color:var(--text-secondary)}.pair-card p{font-size:9px;color:var(--text-secondary);margin-bottom:12px}.context-note{display:flex;align-items:flex-start;gap:10px;margin-top:23px;padding:0 2px;position:relative}.note-icon{padding-top:1px;color:var(--accent)}.note-icon svg{width:17px;height:17px}.context-note strong{font-size:11px;font-weight:500;color:var(--ink)}.context-note p{font-size:9px;line-height:1.8;color:var(--muted);margin-top:6px;max-width:330px}.note-index{font:28px var(--mono);font-weight:300;color:var(--text-faint);margin-left:auto;line-height:1.1}.event-strip{border-top:1px solid var(--line-soft);margin-top:auto;padding-top:15px;display:flex;align-items:center;gap:10px;font-size:8px;color:var(--muted);min-height:40px}.event-label{font-size:7px;letter-spacing:.5px;color:var(--muted);white-space:nowrap}.event-strip #latest-event{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.event-pulse{height:4px;width:4px;background:var(--status);border-radius:50%;margin-left:auto;flex-shrink:0}.lab-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 24px;border-top:1px solid var(--line-soft);background:var(--paper);font-size:8px;color:var(--muted)}.lab-footer>div{display:flex;align-items:center;gap:8px}.lab-footer svg{width:13px;height:13px;color:var(--muted)}.lab-footer kbd{font-size:7px;padding:1px 3px;margin:0 2px}.footer-divider{padding:0 7px;color:var(--text-faint)}.below-lab{display:grid;grid-template-columns:1fr 1fr;gap:60px;padding:37px 0 34px}.interaction-principle h2{font-size:20px;letter-spacing:-.7px;margin:8px 0 10px;font-weight:500}.interaction-principle p{font-size:11px;color:var(--muted);line-height:1.9;max-width:400px}.case-link{display:flex;align-items:center;justify-content:space-between;border-left:1px solid var(--line);padding-left:38px;text-align:left}.case-link>span:first-child{display:flex;flex-direction:column;gap:7px}.case-link small{font:8px var(--mono);letter-spacing:1px;color:var(--muted)}.case-link strong{font-size:16px;font-weight:500;color:var(--ink)}.case-link span span{font-size:10px;color:var(--muted)}.case-arrow{display:grid;place-items:center;width:36px;height:36px;background:var(--surface-raised);border:1px solid var(--line);border-radius:50%;color:var(--amber);font-size:21px}.case-link:hover .case-arrow{background:var(--amber-soft);transform:translate(2px,-2px)}.site-footer{border-top:1px solid var(--line);padding:23px 0 27px;display:flex;align-items:center;justify-content:space-between;font-size:8px;color:var(--muted);letter-spacing:.3px}.footer-dot{padding:0 6px}.tour-bar{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:20;background:#24292d;color:var(--surface-raised);border-radius:11px;padding:19px 18px;box-shadow:0 12px 45px #00000066;display:flex;align-items:center;gap:20px;width:min(860px,calc(100% - 32px));overflow:hidden}.tour-counter{font:10px var(--mono);color:var(--text-secondary);padding:5px 16px 5px 4px;border-right:1px solid #ffffff20;white-space:nowrap}.tour-bar strong{font-size:12px;font-weight:550}.tour-bar p{font-size:10px;color:var(--text-secondary);margin-top:6px;line-height:1.5}.tour-bar>.primary{margin-left:auto;background:var(--surface-inset);color:var(--ink);font-size:10px;height:34px}.tour-bar>.primary:hover{background:var(--surface-raised)}.tour-bar .icon-button{border-color:#ffffff25;color:var(--text-secondary);flex-shrink:0}.tour-progress{position:absolute;bottom:0;left:0;height:3px;background:var(--amber);transition:width .4s}.modal{border:1px solid var(--line);border-radius:15px;box-shadow:0 25px 100px #00000040;padding:38px;width:410px;max-width:calc(100% - 32px);color:var(--ink);background:var(--paper)}.modal::backdrop{background:#17191bf0;backdrop-filter:blur(5px)}.modal-close{position:absolute;right:15px;top:15px}.modal h2{font-size:23px;font-weight:550;letter-spacing:-.8px;line-height:1.5;margin:12px 0}.modal p{font-size:12px;color:var(--text-secondary);line-height:1.9}.modal form{display:flex;align-items:center;flex-direction:column;text-align:center}.modal .eyebrow{font-size:8px;letter-spacing:1px}.modal-illustration{width:58px;height:58px;background:var(--surface-raised);border-radius:50%;display:grid;place-items:center;color:var(--amber);margin-bottom:22px}.modal-illustration svg{width:28px;height:28px}.pin-label{font-size:10px;color:var(--text-secondary);margin:23px 0 9px}.pin-input{width:100%;background:var(--surface-raised);border:1px solid var(--line);border-radius:8px;height:52px;text-align:center;letter-spacing:12px;padding-left:12px;font:24px var(--mono);letter-spacing:12px;color:var(--ink)}.pin-input::placeholder{color:var(--text-faint)}.modal small{font-size:9px;color:var(--text-secondary);margin:8px 0 18px}.modal form>.primary{width:100%;height:42px}.modal-footnote{font-size:9px;color:var(--muted);margin-top:16px}#pin-error{font-size:10px;color:var(--danger);margin-top:8px;min-height:0}#pin-error:not(:empty){min-height:15px}.help-modal{width:470px}.help-list{margin:24px 0}.help-list p{display:flex;align-items:flex-start;gap:15px;margin:17px 0;font-size:11px;line-height:1.8}.help-list p>kbd,.help-list p>span:first-child{width:25px;flex-shrink:0;margin-top:3px}.help-list p>span:last-child{flex:1}.help-list strong{display:block;color:var(--text-secondary);font-weight:500}.help-note{font-size:10px!important;margin-bottom:22px!important}.toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#24292d;color:#eef4e9;padding:12px 20px;border-radius:8px;font-size:12px;box-shadow:0 7px 28px #00000040;z-index:35;max-width:calc(100% - 40px);line-height:1.6}.story-hero{padding:66px 0 58px;max-width:850px}.story-hero h1{font-size:52px;line-height:1.36;margin:18px 0 23px;font-weight:500}.story-hero>p{max-width:580px;font-size:14px;line-height:2;color:var(--text-secondary)}.story-tags{display:flex;gap:10px;margin-top:25px;flex-wrap:wrap}.story-tags span{font-size:10px;border:1px solid var(--line);padding:6px 10px;border-radius:4px;color:var(--text-secondary)}.story-section{border-top:1px solid var(--line);padding:46px 0;display:grid;grid-template-columns:190px 1fr;gap:20px}.section-label{font:10px var(--mono);letter-spacing:1px;color:var(--muted);padding-top:7px}.story-section h2{font-size:29px;font-weight:500;letter-spacing:-1px;line-height:1.6}.story-columns{display:grid;grid-template-columns:1fr 1fr;gap:35px;margin:23px 0}.story-columns p,.section-intro{font-size:12px;color:var(--text-secondary);line-height:2}.hypothesis{padding:22px 25px;background:var(--surface-raised);border-left:2px solid var(--amber);margin-top:28px}.hypothesis>span{font-size:9px;color:var(--text-secondary)}.hypothesis p{font-size:13px;line-height:1.9;color:var(--ink);margin:8px 0}.hypothesis small{font-size:10px;color:var(--muted)}.decision-list{margin-top:20px}.decision-list article{display:flex;gap:22px;padding:25px 0;border-bottom:1px solid var(--line-soft)}.decision-list article:last-child{border:0;padding-bottom:0}.decision-list article>span:first-child{font:10px var(--mono);color:var(--muted);padding-top:4px}.decision-list article>div{flex:1}.decision-list h3{font-size:16px;color:var(--ink);font-weight:550;margin-bottom:9px}.decision-list p{font-size:12px;color:var(--text-secondary);line-height:1.9}.decision-list small{font-size:10px;color:var(--muted);display:block;line-height:1.8;margin-top:7px}.decision-list article>span:last-child{color:var(--muted);padding:5px 10px}.decision-list article>span:last-child svg{width:23px;height:23px}.system-section{position:relative}.section-intro{margin:12px 0 25px;max-width:640px}.architecture{display:flex;align-items:center;gap:8px;padding:29px 20px;background:var(--surface-raised);border-radius:8px}.architecture>div{flex:1;text-align:center;display:flex;align-items:center;flex-direction:column;color:var(--ink);gap:11px}.architecture>div>span{width:40px;height:40px;background:var(--surface-inset);display:grid;place-items:center;border:1px solid var(--line);border-radius:9px}.architecture strong{font-size:11px;font-weight:600}.architecture small{font-size:9px;color:var(--text-secondary);line-height:1.7}.arch-connector{display:flex;align-items:center;flex-direction:column;color:var(--status);gap:8px;padding-top:16px;font-size:20px;min-width:60px;text-align:center}.arch-connector small{font-size:8px}.engineering-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:25px;margin-top:30px}.engineering-grid small{font:8px var(--mono);letter-spacing:1px;color:var(--muted)}.engineering-grid h3{font-size:14px;color:var(--ink);margin:10px 0;font-weight:500}.engineering-grid p{font-size:11px;color:var(--text-secondary);line-height:1.9}.boundary-table{margin-top:20px}.boundary-table>div{display:grid;grid-template-columns:155px 1fr;gap:20px;padding:18px 0;border-bottom:1px solid var(--line-soft)}.boundary-table strong{font-size:11px;color:var(--ink);font-weight:500}.boundary-table p{font-size:11px;color:var(--text-secondary);line-height:1.9}.story-end{display:flex;align-items:center;justify-content:space-between;padding:40px 0 0;gap:20px}.story-end h3{font-size:21px;font-weight:500;letter-spacing:-.5px;margin-top:12px;color:var(--ink)}.is-presentation .site-header,.is-presentation .below-lab,.is-presentation .site-footer,.is-presentation .intro .eyebrow,.is-presentation .intro p{display:none}.is-presentation .intro{padding:16px 0}.is-presentation .intro h1{font-size:28px;margin:0}.is-presentation .intro-actions{flex-direction:row;padding:0}.is-presentation .site-shell{max-width:1480px;padding:0 32px}.is-presentation .device-stage{height:430px}.is-presentation .mac-body{height:325px;min-height:325px}.is-presentation .mac-detail{padding-top:30px}.is-presentation .mac-window{margin-top:35px}.is-presentation .context-note{margin-top:35px}.is-presentation .event-strip{margin-top:30px}.is-presentation .hardware-panel,.is-presentation .software-panel{padding-top:22px}
+.evidence-highlight{display:grid;grid-template-columns:1fr 1.4fr;gap:30px;padding:28px;background:var(--surface-raised);border:1px solid var(--line);border-radius:8px;margin-top:24px}.evidence-numbers{display:flex;align-items:baseline;gap:13px;font:36px var(--mono);letter-spacing:-2px;margin:18px 0 10px}.evidence-numbers>span:first-child{color:var(--muted)}.evidence-numbers>span:nth-child(2){font-size:18px;letter-spacing:0;color:var(--muted)}.evidence-numbers>strong{font-weight:450;color:var(--amber)}.evidence-numbers small{font:10px var(--sans);letter-spacing:0;margin-left:4px}.evidence-highlight h3{font-size:15px;line-height:1.7;font-weight:500;color:var(--ink);margin-bottom:9px}.evidence-highlight p{font-size:11px;color:var(--text-secondary);line-height:1.9}.evidence-highlight small{font-size:9px;line-height:1.9;color:var(--muted);display:inline-block;margin-top:10px}.source-note{font-size:9px;color:var(--muted);line-height:1.8;margin-top:22px}.evidence-grid{margin-top:27px}
+@media(min-width:901px){.mac-body{height:310px;min-height:310px}.mac-nav{font-size:11px;height:30px}.mac-detail{padding-top:23px}.pane-heading{font-size:18px}.pane-description{font-size:9px;color:var(--text-secondary)}.setting-row{font-size:10px;min-height:34px}.setting-row .setting-value{font-size:9px}.summary-info strong{font-size:11px}.summary-info small{font-size:9px}.small-button{font-size:9px}.context-note strong{font-size:12px}.context-note p{font-size:10px;color:var(--text-secondary)}.event-strip{font-size:9px}}
+@media(max-width:650px){.evidence-highlight{grid-template-columns:1fr;gap:24px;padding:23px}.evidence-numbers{margin-top:12px;margin-bottom:4px}.evidence-highlight small{font-size:9px}}
+@media(min-width:1450px){.intro{padding-top:44px;padding-bottom:38px}.device-stage{height:390px}.mac-detail{padding-top:25px}.context-note{margin-top:30px}.mac-window{margin-top:28px}}
+@media(max-width:1150px){.site-shell{padding:0 32px}.brand-note,.brand-separator{display:none}.intro h1{font-size:33px}.tab-sub{font-size:7px}.hardware-panel,.software-panel{padding-left:19px;padding-right:19px}.device-callout{right:-8px;font-size:8px}.callout-line{width:15px}.mac-sidebar{width:85px;padding-left:5px;padding-right:5px}.mac-nav{padding:0 7px}.mac-detail{padding-left:15px;padding-right:15px}.mac-window-label{display:none}.context-note p{max-width:280px}.note-index{font-size:24px}.story-section{grid-template-columns:145px 1fr}.architecture{padding-left:12px;padding-right:12px;gap:0}}
+@media(max-width:900px){.site-shell{padding:0 22px}.site-header{height:73px;gap:20px}.nav-link{height:73px}.brand{font-size:21px}.offline-badge{display:none}.page-nav{gap:20px;margin-left:auto;margin-right:0}.header-end{gap:0}.intro{padding:30px 0 27px}.intro h1{font-size:29px}.intro .eyebrow{font-size:7px;letter-spacing:1px}.intro p{font-size:11px}.intro-actions{padding:10px 0 0}.intro-actions .button-meta{display:none}.intro-actions .button{height:37px;font-size:11px}.scenario-tabs{padding:0 12px}.scenario-tab{gap:6px;font-size:10px}.scenario-tab svg{width:14px;height:14px}.scenario-tab.active:after{left:10px;right:10px}.playground{grid-template-columns:42% 58%}.hardware-panel,.software-panel{padding:19px 14px 12px}.hardware-tag{display:none}.overline{font-size:7px;letter-spacing:1px}.device-stage{height:345px}.device-rotator{transform:scale(.92) rotate(-8deg)}.device-callout{display:none}.coord-top{font-size:6px}.coord-bottom{font-size:6px;bottom:25px}.pose-controls{gap:1px;padding:3px}.pose-button{font-size:9px;gap:4px}.pose-button svg{width:12px;height:12px}.hardware-hint{font-size:8px;line-height:1.7;text-align:center;margin-top:5px}.mac-window{margin-top:22px}.mac-sidebar{width:65px;padding:13px 4px}.mac-nav{font-size:9px;gap:5px;padding:0 4px}.mac-nav svg{width:10px;height:10px}.app-mark{padding-left:8px}.sidebar-foot{padding-left:4px;font-size:7px}.mac-detail{padding:19px 12px 10px}.pane-heading{font-size:14px}.pane-description{font-size:7px}.setting-row{font-size:8px;gap:5px;min-height:31px}.summary-info strong{font-size:9px}.summary-info small{font-size:7px}.summary-device{margin:0}.device-summary{padding:8px;gap:7px}.inline-range input{width:54px}.context-note{gap:7px;margin-top:17px}.context-note strong{font-size:10px}.context-note p{font-size:8px}.note-index{display:none}.event-strip{gap:6px;font-size:7px;padding-top:10px}.event-label{font-size:6px}.lab-footer{padding:11px 15px;font-size:7px}.lab-footer>span{display:none}.below-lab{gap:28px;padding-top:29px}.case-link{padding-left:26px}.case-link strong{font-size:14px}.case-link span span{font-size:9px}.story-hero h1{font-size:43px}.story-section{grid-template-columns:110px 1fr}.story-section h2{font-size:25px}.section-label{font-size:9px}.story-columns{gap:20px}.architecture{flex-wrap:wrap}.arch-connector{min-width:40px}.architecture strong{font-size:9px}.architecture small{font-size:8px}.engineering-grid{gap:14px}.boundary-table>div{grid-template-columns:110px 1fr}.story-end .eyebrow{font-size:7px}.story-end h3{font-size:18px}}
+@media(max-width:650px){.site-shell{padding:0 16px}.site-header{height:66px;gap:12px}.brand{font-size:20px;gap:6px}.brand-symbol{width:24px;height:28px;font-size:22px;margin-right:1px}.page-nav{gap:16px;font-size:11px}.nav-link{height:66px}.header-end{display:none}.intro{display:block;padding:28px 0 24px}.intro h1{font-size:29px;letter-spacing:-1.2px;line-height:1.55;margin:10px 0}.intro h1>span{display:block}.intro .eyebrow{font-size:6px;letter-spacing:1.1px;gap:6px}.intro p{font-size:11px;line-height:1.9;max-width:290px}.intro-actions{flex-direction:row;align-items:center;gap:16px;padding-top:20px}.intro-actions .button{height:37px;font-size:10px}.intro-actions .text-button{font-size:10px}.lab{border-radius:10px}.lab-toolbar{height:39px;padding:0 12px}.lab-title{gap:7px}.lab-title strong{font-size:7px;letter-spacing:1px}.lab-title>span:last-child{font-size:8px;padding-left:8px;margin-left:0}.simulation-label{display:none}.lab-tools>.text-button{border:0;padding-left:0;font-size:9px}.scenario-tabs{height:62px;padding:0 4px}.scenario-tab{font-size:9px;gap:4px;flex-wrap:wrap;align-content:center}.scenario-tab .tab-num{font-size:7px}.scenario-tab svg{display:none}.tab-sub{font-size:5px;bottom:12px;letter-spacing:0}.scenario-tab.active:after{left:6px;right:6px}.playground{display:flex;flex-direction:column}.hardware-panel{border-right:0;border-bottom:1px solid var(--line);padding:17px 20px 10px}.hardware-tag{display:inline}.overline{font-size:7px}.device-stage{height:350px;max-width:400px;margin:auto}.device-rotator{transform:rotate(-8deg) scale(.94)}.coord-top{top:30px}.coord-bottom{bottom:27px}.pose-controls{max-width:300px}.pose-button{font-size:9px;height:29px}.hardware-hint{font-size:8px;min-height:29px;margin:0}.software-panel{padding:20px}.mac-window{margin-top:16px}.mac-body{height:282px;min-height:282px}.mac-sidebar{width:84px;padding:15px 6px}.mac-nav{font-size:10px;padding:0 6px}.mac-nav svg{width:11px;height:11px}.mac-detail{padding:21px 15px}.pane-heading{font-size:16px}.setting-row{font-size:9px;min-height:33px}.summary-info strong{font-size:10px}.summary-info small{font-size:7px}.context-note{margin-top:21px;margin-bottom:18px}.context-note strong{font-size:11px}.context-note p{font-size:9px;max-width:280px}.event-strip{min-height:29px;font-size:8px}.event-label{font-size:7px}.lab-footer{font-size:7px;line-height:1.9;padding:10px 13px}.lab-footer>div{align-items:flex-start}.lab-footer svg{margin-top:3px}.footer-divider{padding:0 2px}.below-lab{grid-template-columns:1fr;gap:25px;padding:29px 0}.interaction-principle h2{font-size:20px}.interaction-principle p{font-size:11px}.case-link{border-left:0;border-top:1px solid var(--line);padding:24px 0 0}.case-link strong{font-size:15px}.site-footer{align-items:flex-start;flex-direction:column;gap:10px;line-height:1.7;padding:22px 0}.tour-bar{bottom:12px;padding:16px 14px;gap:12px;flex-wrap:wrap}.tour-counter{padding:2px 12px 2px 0;font-size:8px}.tour-bar>div:nth-child(2){flex:1}.tour-bar strong{font-size:10px}.tour-bar p{font-size:9px}.tour-bar>.primary{order:4;width:100%;margin:0;height:31px}.tour-bar .icon-button{width:21px;height:21px;font-size:12px}.modal{padding:32px 23px}.modal h2{font-size:21px}.story-hero{padding:40px 0}.story-hero .eyebrow{font-size:7px;letter-spacing:.7px}.story-hero h1{font-size:36px;letter-spacing:-1.3px}.story-hero>p{font-size:12px}.story-tags{gap:7px}.story-tags span{font-size:8px}.story-section{display:block;padding:30px 0}.section-label{font-size:9px;margin-bottom:20px}.story-section h2{font-size:24px}.story-columns{grid-template-columns:1fr;gap:15px}.hypothesis{padding:18px}.hypothesis p{font-size:12px}.decision-list article{gap:13px;padding:22px 0}.decision-list article>span:last-child{display:none}.decision-list h3{font-size:14px}.decision-list p{font-size:11px}.decision-list small{font-size:9px}.architecture{padding:22px 9px;gap:0}.architecture>div{gap:10px}.architecture>div>span{width:31px;height:31px}.architecture>div>span svg{width:17px;height:17px}.architecture strong{font-size:8px}.architecture small{font-size:6px}.arch-connector{min-width:25px;font-size:15px;gap:12px}.arch-connector small{font-size:6px}.engineering-grid{grid-template-columns:1fr;gap:20px}.engineering-grid h3{margin:6px 0}.boundary-table>div{grid-template-columns:1fr;gap:8px}.story-end{display:block;padding-top:30px}.story-end h3{font-size:21px}.story-end>.button{margin-top:22px}.is-presentation .site-shell{padding:0 12px}.is-presentation .intro h1{font-size:22px}.is-presentation .intro h1>span{display:inline}.is-presentation .intro-actions{margin-top:8px}.is-presentation .device-stage{height:350px}.is-presentation .mac-window{margin-top:17px}.is-presentation .mac-body{height:282px;min-height:282px}.is-presentation .context-note{margin-top:21px}.is-presentation .event-strip{margin-top:0}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+@media(max-width:650px){.story-hero h1{font-size:32px}}
+
+/* Interaction accents follow the device UI rather than a separate website palette. */
+.brand-symbol{color:var(--amber)}
+.nav-link.active,.scenario-tab.active,.scenario-tab.active .tab-num{color:var(--amber)}
+.nav-link.active:after,.scenario-tab.active:after{background:var(--amber)}
+.primary{background:var(--amber);color:var(--bg);box-shadow:0 3px 12px #00000030}
+.primary:hover{background:var(--amber-hover);box-shadow:0 4px 16px #f8b00018}
+.button-meta{border-color:#17191b45;opacity:.65}.play-triangle{border-left-color:var(--bg)}
+.button:focus-visible,.icon-button:focus-visible,input:focus-visible,select:focus-visible{outline-color:var(--amber)}
+.site-header,.case-link,.site-footer,.story-section{border-color:var(--line)}
+.lab{box-shadow:0 14px 45px #00000026}
+.device-stage{background-image:radial-gradient(ellipse at 50% 40%,#f8b0000b,transparent 63%),radial-gradient(#a99a7d26 .7px,transparent .7px);background-size:100% 100%,15px 15px}
+.device-stage:before,.device-stage:after{border-color:#48443b}
+.stage-coordinate{color:#8d918e}.device-callout{color:#b1aaa0}.device-callout strong{border-color:#5d5b52}
+.pose-controls{background:var(--surface-inset)}
+.pose-button.active{color:var(--amber);background:var(--amber-soft);box-shadow:0 1px 4px #00000030}
+.mac-window{box-shadow:0 12px 26px #00000030,0 2px 4px #00000025}
+.mac-nav.active,.segmented-small button.active{color:var(--amber);background:var(--amber-soft)}
+.pane-heading>span{color:var(--status);background:var(--status-soft);border-color:#355e4d}
+.mac-detail{scrollbar-color:#555957 transparent}
+.device-summary{background:var(--surface-raised)}
+.switch{background:#4b5154}.switch:after{background:var(--ink)}
+.switch[aria-checked=true]{background:#b68428}
+.small-button{color:var(--amber);background:var(--surface-raised)}
+.small-button:hover{background:var(--amber-soft)}
+.waveform-box{background:var(--surface-inset)}
+.waveform-box i{background:#7e8786}.waveform-box.active i{background:var(--status)}
+.waveform-box.active .waveform-label{color:var(--status)}
+.shortcut-token.active{color:var(--amber-hover);background:var(--amber-soft);border-color:#9c793c;box-shadow:0 0 0 2px #f8b00016}
+.case-arrow{background:var(--amber-soft);color:var(--amber);border-color:#67512d}
+.case-link:hover .case-arrow{background:#514026}
+.tour-bar{border:1px solid #5e4d31;box-shadow:0 12px 45px #00000066;color:var(--ink)}
+.tour-counter,.tour-bar p{color:var(--text-secondary)}
+.tour-bar>.primary{background:var(--amber);color:var(--bg)}
+.tour-bar>.primary:hover{background:var(--amber-hover)}
+.tour-progress{background:var(--amber)}
+.modal{background:var(--paper);box-shadow:0 25px 100px #00000080}
+.modal::backdrop{background:#080a0cb3}
+.modal-illustration{background:var(--amber-soft);color:var(--amber)}
+.pin-input{background:var(--surface-inset);color:var(--amber);border-color:#77613a}
+.pin-input::placeholder{color:#717570}
+.pin-label,.help-list strong{color:var(--ink)}
+.toast{border:1px solid var(--line);color:var(--ink);box-shadow:0 7px 28px #00000066}
+.hypothesis{background:var(--amber-soft);border-left-color:var(--amber)}
+.hypothesis>span{color:var(--amber-hover)}.hypothesis p{color:#e0d1b4}
+.architecture{background:var(--surface-inset);border:1px solid var(--line-soft)}
+.architecture>div>span{background:var(--surface-raised);color:var(--amber)}
+.arch-connector{color:var(--amber)}
+.decision-list article>span:first-child,.section-label{color:#cfaa68}
+.decision-list article>span:last-child{color:var(--accent)}
+.evidence-highlight{background:var(--surface-inset)}
+.evidence-numbers>span:first-child{color:var(--text-faint)}
+.evidence-numbers>span:nth-child(2){color:var(--muted)}
+.evidence-numbers>strong{color:var(--amber)}
+
+.pane-heading>span{color:var(--muted);background:var(--surface-raised);border-color:var(--line)}
+.pane-heading>span.status-positive{color:var(--status);background:var(--status-soft);border-color:#355e4d}
+
+</style>
+</head>
+<body>
+  <div class="site-shell">
+    <header class="site-header">
+      <a class="brand" href="#demo" aria-label="ThinCube 首页"><span class="brand-symbol" aria-hidden="true">⌑</span> ThinCube<span class="brand-separator"></span><span class="brand-note">交互实验室</span></a>
+      <nav class="page-nav" aria-label="主导航"><button class="nav-link active" data-page="demo" aria-current="page">体验产品</button><button class="nav-link" data-page="story">产品与工程</button></nav>
+      <div class="header-end"><span class="offline-badge"><span></span> 浏览器独立运行</span><button class="icon-button" id="help-button" aria-label="操作指南" title="操作指南">?</button></div>
+    </header>
+
+    <main id="demo-page">
+      <section class="intro">
+        <div><div class="eyebrow"><span class="tiny-square"></span> A LITTLE COMPANION. A DIFFERENT INTERFACE.</div><h1>把一点陪伴，<span>带到屏幕之外。</span></h1><p>认识 Clawd。竖着是伙伴，翻转是麦克风，横过来是一小片宇宙。</p></div>
+        <div class="intro-actions"><button class="button primary" id="tour-button"><span class="play-triangle"></span> 跟随体验 <span class="button-meta">4 个片段</span></button><button class="text-button" id="presentation-button"><span data-icon="expand"></span> 演示模式</button></div>
+      </section>
+
+      <section class="lab" aria-label="ThinCube 产品仿真">
+        <div class="lab-toolbar"><div class="lab-title"><span class="status-dot"></span><strong>LIVE PLAYGROUND</strong><span>交互仿真</span></div><div class="lab-tools"><span class="simulation-label">音频与连接为模拟数据</span><button class="text-button" id="reset-button"><span data-icon="reset"></span> 重置</button></div></div>
+        <div class="scenario-tabs" role="tablist" aria-label="体验场景">
+          <button class="scenario-tab active" data-scene="companion" role="tab" aria-selected="true"><span class="tab-num">01</span><span data-icon="pet"></span>日常陪伴<span class="tab-sub">A little personality</span></button>
+          <button class="scenario-tab" data-scene="voice" role="tab" aria-selected="false"><span class="tab-num">02</span><span data-icon="mic"></span>翻转传音<span class="tab-sub">A natural shortcut</span></button>
+          <button class="scenario-tab" data-scene="games" role="tab" aria-selected="false"><span class="tab-num">03</span><span data-icon="game"></span>横屏探索<span class="tab-sub">A moment of play</span></button>
+          <button class="scenario-tab" data-scene="pairing" role="tab" aria-selected="false"><span class="tab-num">04</span><span data-icon="link"></span>连接与配对<span class="tab-sub">A trusted connection</span></button>
+        </div>
+
+        <div class="playground">
+          <div class="hardware-panel">
+            <div class="panel-caption"><span class="overline">THE PHYSICAL SIDE</span><span class="hardware-tag">M5Stack StickS3</span></div>
+            <div class="device-stage" id="device-stage">
+              <span class="stage-coordinate coord-top">135 × 240 PX</span><span class="stage-coordinate coord-bottom">01 / PHYSICAL INTERFACE</span>
+              <div class="device-shadow"></div>
+              <div class="device-rotator" id="device-rotator">
+                <div class="device" id="device">
+                  <div class="device-top"><span></span><i></i></div>
+                  <div class="device-display"><canvas id="screen" width="135" height="240" aria-label="Clawd 实时设备屏幕"></canvas><div class="screen-glass"></div><div class="device-back" id="device-back"><span>THINCUBE</span><span>take a little rest.</span></div></div>
+                  <button class="hardware-a" id="button-a" aria-label="设备 A 键，按住或短按"><span>A</span></button>
+                  <button class="hardware-b" id="button-b" aria-label="设备侧面 B 键"><span>B</span></button>
+                  <div class="device-brand">M5<span>STACK</span></div><div class="device-bottom"><span></span></div>
+                </div>
+              </div>
+              <div class="device-callout" id="device-callout"><span class="callout-line"></span><span><strong>A</strong> 轻触，打个招呼</span></div>
+              <div class="sleep-caption" id="sleep-caption" hidden><span data-icon="moon"></span> 给彼此一点安静</div>
+            </div>
+            <div class="pose-controls" aria-label="模拟设备姿态"><button class="pose-button active" data-pose="upright" title="恢复正立"><span data-icon="upright"></span><span>正立</span></button><button class="pose-button" data-pose="inverted" title="倒置进入姿态语音"><span data-icon="inverted"></span><span>倒置</span></button><button class="pose-button" data-pose="landscape" title="横持进入探索"><span data-icon="landscape"></span><span>横持</span></button><button class="pose-button" data-pose="down" title="朝下休息"><span data-icon="down"></span><span>朝下</span></button></div>
+            <div class="hardware-hint" id="hardware-hint"><span data-icon="cursor"></span><span>点击机身 A 键，和 Clawd 打个招呼</span></div>
+            <div class="tilt-controls" id="tilt-controls" hidden><label for="tilt-x">左右倾斜</label><input type="range" id="tilt-x" min="-100" max="100" value="0" aria-label="左右倾斜"><label for="tilt-y">前后俯仰</label><input type="range" id="tilt-y" min="-100" max="100" value="0" aria-label="前后俯仰"></div>
+          </div>
+
+          <div class="software-panel">
+            <div class="panel-caption"><span class="overline">THE DIGITAL SIDE</span><span class="linked-badge" id="link-badge"><span></span> 双端状态同步</span></div>
+            <div class="mac-window">
+              <div class="mac-titlebar"><div class="traffic-lights" aria-hidden="true"><i></i><i></i><i></i></div><span>ThinCube</span><span class="mac-window-label">macOS companion</span></div>
+              <div class="mac-body">
+                <aside class="mac-sidebar"><div class="app-mark"><span data-icon="pet"></span></div><button class="mac-nav active" data-pane="device"><span data-icon="device"></span>设备</button><button class="mac-nav" data-pane="voice"><span data-icon="wave"></span>声音</button><button class="mac-nav" data-pane="keys"><span data-icon="keyboard"></span>按键</button><div class="sidebar-foot"><span class="status-dot" id="sidebar-dot"></span><span id="sidebar-state">已连接</span><small>交互演示版</small></div></aside>
+                <div class="mac-detail" id="mac-detail"></div>
+              </div>
+              <div class="mac-status"><span id="mac-status-text"><span class="status-dot"></span> 在线 · ThinCube</span><span id="transport-text">Bluetooth LE</span></div>
+            </div>
+            <div class="context-note" id="context-note"><div class="note-icon" data-icon="spark"></div><div><strong id="note-title">像伙伴一样回应，而非等待指令。</strong><p id="note-body">一颗方眼、一次轻跳，用克制的动作让日常有一点温度。</p></div><span class="note-index" id="note-index">01</span></div>
+            <div class="event-strip"><span class="event-label">刚刚发生</span><span id="latest-event" aria-live="polite">Clawd 已准备好，等你打个招呼。</span><span class="event-pulse"></span></div>
+          </div>
+        </div>
+
+        <div class="lab-footer"><div><span data-icon="keyboard"></span><span><kbd>A</kbd> 正面按键 <kbd>B</kbd> 侧面按键 <span class="footer-divider">/</span> 横屏用 <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> 模拟倾斜</span></div><span>无需硬件 · 无需授权 · 离线可用</span></div>
+      </section>
+
+      <section class="below-lab"><div class="interaction-principle"><span class="eyebrow">THE IDEA</span><h2>一个物件，四种自然的关系。</h2><p>把「点击界面」转化为拿起、翻转和倾斜。物理动作给出意图，数字界面提供清晰反馈。</p></div><button class="case-link" id="case-link"><span><small>BEHIND THE EXPERIENCE</small><strong>从产品取舍，到系统实现</strong><span>查看设计决策、架构与交付边界</span></span><span class="case-arrow">↗</span></button></section>
+    </main>
+
+    <main id="story-page" hidden>
+      <section class="story-hero"><div class="eyebrow"><span class="tiny-square"></span> PRODUCT THINKING × SOFTWARE ENGINEERING</div><h1>让一台小设备，<br>成为一个完整的产品。</h1><p>ThinCube 将情绪陪伴、实体交互与桌面工具结合。这个演示把可感知的体验与背后的系统决策放在同一个地方。</p><div class="story-tags"><span>个人项目</span><span>实体交互</span><span>ESP32-S3 / C++</span><span>macOS / Swift</span></div></section>
+      <section class="story-section story-problem"><div class="section-label">01 / 产品命题</div><div><h2>除了再打开一个窗口，<br>我们还能怎样与电脑相处？</h2><div class="story-columns"><p>桌面工具通常通过更多窗口、按钮和菜单提供能力。ThinCube 尝试把一个高频入口放回手边：用姿态表达意图，用一个有性格的角色提供反馈。</p><p>核心体验被收敛为三件事：竖屏时陪伴、倒置时向 Mac 传音、横屏时短暂探索。设备负责感知与即时反馈，Mac 负责连接、配置和音频桥接。</p></div><div class="hypothesis"><span>待验证的产品假设</span><p>自然的物理动作与清晰的状态反馈，能否降低功能切换的理解成本，同时让工具有值得留下来的情感价值？</p><small>这是设计假设；本作品不虚构用户调研、使用增长或商业成效。</small></div></div></section>
+      <section class="story-section"><div class="section-label">02 / 关键取舍</div><div><h2>让复杂能力，拥有简单的入口。</h2><div class="decision-list"><article><span>01</span><div><h3>姿态选择场景，按键完成动作</h3><p>倒置进入语音、横持进入游戏，减少层层菜单。保留 A/B 的触觉反馈，同时让屏幕与 Mac 明确显示当前场景。</p><small>取舍：姿态可能被误触发，因此需要校准、稳定判断和明确的退出路径。</small></div><span data-icon="inverted"></span></article><article><span>02</span><div><h3>传音状态与快捷键状态分别反馈</h3><p>LIVE 表示持续传音；对讲机灯色表示 A 键的按住状态。松开快捷键后仍能继续说话，避免把「松手」误解为「结束」。</p><small>取舍：反馈更精确，也需要避免角色动画掩盖真实状态。</small></div><span data-icon="wave"></span></article><article><span>03</span><div><h3>蓝牙快速开始，Wi-Fi 按需使用</h3><p>蓝牙提供直接连接路径；Wi-Fi 支持局域网传输与 Mac OTA。六位 PIN 让首次授权有清晰的设备端依据。</p><small>取舍：多链路提高灵活性，也增加配对、恢复和状态同步的工程复杂度。</small></div><span data-icon="link"></span></article><article><span>04</span><div><h3>角色表达保持克制</h3><p>无嘴、无手臂的像素 Clawd，通过眼神、位移和念力道具表达性格。朝下休息，让物件能在需要时安静下来。</p><small>取舍：减少持续动画与音效，优先保障语音、连接和系统流程的可读性。</small></div><span data-icon="pet"></span></article></div></div></section>
+      <section class="story-section system-section"><div class="section-label">03 / 系统实现</div><div><h2>体验连续，责任清晰。</h2><p class="section-intro">硬件采集、无线传输、桌面桥接各自承担明确职责。角色反馈与连接、音频、电源状态独立维护。</p><div class="architecture"><div><span data-icon="device"></span><strong>StickS3</strong><small>IMU · 麦克风 · A/B<br>C++ 状态与像素界面</small></div><span class="arch-connector">↔<small>BLE / Wi-Fi<br>协议 v1</small></span><div><span data-icon="desktop"></span><strong>ThinCube for Mac</strong><small>Swift / SwiftUI<br>连接 · 配对 · 配置</small></div><span class="arch-connector">→<small>音频桥接<br>快捷键</small></span><div><span data-icon="wave"></span><strong>目标应用</strong><small>BlackHole 2ch 输入<br>识别由目标应用负责</small></div></div><div class="engineering-grid"><article><small>CONNECTION</small><h3>连接是一个过程</h3><p>设备发现、PIN 授权、断线恢复与状态同步，让无线使用超越一次成功的握手。</p></article><article><small>VOICE</small><h3>声音需要完整通路</h3><p>设备采集，经无线链路到 Mac 和虚拟音频输入。麦克风、Mac 传音与音效分层控制；传音时优先保障音频通路。</p></article><article><small>DELIVERY</small><h3>交付可核对的版本</h3><p>固件与 Mac 独立版本，统一发行清单；CI 回归与编译；Release 固定身份签名、打包与下载回读校验。</p></article></div></div></section>
+      <section class="story-section"><div class="section-label">04 / 工程证据</div><div><h2>把体验问题，变成可验证的改进。</h2><div class="evidence-highlight"><div><span class="eyebrow">CONNECTION / 实机对照</span><div class="evidence-numbers"><span>6.78<small>秒</small></span><span>→</span><strong>1.90<small>秒</small></strong></div><p>建联中位数 · Mac 0.4.31 → 0.4.32</p></div><div><h3>用新的设备信号，结束无效的等待。</h3><p>收到所选设备的新蓝牙广播后，提前结束尚未确认的 Wi-Fi 探测。取消旧任务并更新会话身份，防止迟到响应污染新连接。</p><small>同一 Mac、同一设备与固件，USB 供电，每版 10 次全部成功。两组顺序执行；包含本地音频准备，不代表首音频延迟或所有网络环境。</small></div></div><div class="engineering-grid evidence-grid"><article><small>SESSION / 恢复边界</small><h3>恢复连接，隔离旧动作</h3><p>按键边沿通过序号去重与确认。断线、静音与休眠时释放快捷键、清理旧音频，避免重连后补放过期操作。</p></article><article><small>OTA / 结果可信</small><h3>写入后，还要启动自检</h3><p>校验型号、版本、摘要与供电，要求设备 A 确认。新版启动后连续健康 15 秒才确认成功，异常时保留回滚路径。</p></article><article><small>VERIFICATION / 来源可追溯</small><h3>每个结论，都有范围</h3><p>结果来自项目已有的建联对照、协议与 OTA 验证记录。本次浏览器演示不重新执行真机测试，也不宣称长期可靠性已被证明。</p></article></div><p class="source-note">依据：项目文档 automatic-connection-v0.4.32、thincube-protocol-v1、phone-hotspot-ota-v0.4.75。完整路径与测量限制见随附说明。</p></div></section>
+      <section class="story-section"><div class="section-label">05 / 真实边界</div><div><h2>展示体验，也交代实现边界。</h2><div class="boundary-table"><div><strong>已有项目能力</strong><p>Clawd 陪伴、四款横屏玩法、Wi-Fi / BLE、PIN 配对、姿态传音、快捷键、休眠和 OTA。以仓库当前实现为依据。</p></div><div><strong>这个浏览器演示</strong><p>设备画面、姿态、双端状态、小游戏和设置交互在前端运行；不连接真实硬件、不采集麦克风、不注入系统快捷键。</p></div><div><strong>还需要真实环境验证</strong><p>无线稳定性、传音延迟、续航、手势误触与系统授权依赖真机验收；浏览器仿真不能代替这些结论。</p></div></div><div class="story-end"><div><span class="eyebrow">TRY THE THINKING, NOT JUST THE SCREENS.</span><h3>好的取舍，应该能被体验。</h3></div><button class="button primary" id="back-demo">回到交互演示 <span>↗</span></button></div></div></section>
+    </main>
+
+    <footer class="site-footer"><span>ThinCube <span class="footer-dot">·</span> A small object. A thoughtful connection.</span><span>产品仿真 / 固件 0.4.81 · Mac 0.4.43</span></footer>
+  </div>
+
+  <div class="tour-bar" id="tour-bar" hidden><div class="tour-counter" id="tour-counter">01 / 04</div><div><strong id="tour-title"></strong><p id="tour-description"></p></div><button class="button primary" id="tour-next">下一个片段 <span>→</span></button><button class="icon-button" id="tour-close" aria-label="结束引导">×</button><div class="tour-progress" id="tour-progress"></div></div>
+  <dialog id="pair-dialog" class="modal"><form id="pair-form"><button type="button" class="modal-close icon-button" data-close="pair-dialog" aria-label="关闭配对">×</button><div class="modal-illustration" data-icon="link"></div><div class="eyebrow">A TRUSTED CONNECTION</div><h2>和你的 ThinCube 打个招呼。</h2><p>输入设备屏幕上的六位配对码，<br>让这一台 Mac 成为它信任的伙伴。</p><label class="pin-label" for="pair-pin">设备配对码</label><input id="pair-pin" class="pin-input" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required aria-describedby="pin-error pin-hint"><div id="pin-error" role="alert"></div><small id="pin-hint">演示码显示在左侧设备屏幕上</small><button class="button primary" type="submit">确认配对 <span>→</span></button><span class="modal-footnote">此过程为前端模拟，不会访问蓝牙或网络。</span></form></dialog>
+  <dialog id="help-dialog" class="modal help-modal"><button class="modal-close icon-button" data-close="help-dialog" aria-label="关闭指南">×</button><div class="eyebrow">MAKE YOURSELF AT HOME</div><h2>像拿在手里一样体验。</h2><div class="help-list"><p><kbd>A</kbd><span><strong>正面按键</strong>日常互动；语音时按住快捷键；横屏开始或发射。</span></p><p><kbd>B</kbd><span><strong>侧面按键</strong>日常切换麦克风；横屏切换玩法；语音时保持 B 快捷键。</span></p><p><span data-icon="inverted"></span><span><strong>姿态栏</strong>点击正立、倒置、横持、朝下，模拟设备姿态。</span></p><p><span data-icon="cursor"></span><span><strong>横屏操控</strong>移动设备区域内的指针、拖动倾斜滑杆，或使用方向键。</span></p></div><p class="help-note">所有音频、连接和系统快捷键均为模拟。可直接从文件打开，页面不依赖外部服务。按 Esc 关闭弹窗或退出演示模式。</p><button class="button primary" data-close="help-dialog">开始探索 <span>↗</span></button></dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script>
+(function () {
+  'use strict';
+
+  const C = { bg: '#0D0D0D', amber: '#F8B000', green: '#3DDC97', pet: '#D97757', faint: '#4A3B22', dim: '#9D8255' };
+  const names = ['目标探索', '念力接星', '星核迷宫', '念力弹射'];
+  const labels = ['EXPLORER', 'STAR CATCH', 'STAR MAZE', 'TELEKINESIS'];
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+  function text(ctx, value, x, y, color, size, align) {
+    ctx.fillStyle = color || C.amber;
+    ctx.font = (size || 8) + 'px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = align || 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(value, x, y);
+  }
+  function star(ctx, x, y, color, scale) {
+    const s = scale || 1;
+    ctx.fillStyle = color || C.amber;
+    ctx.fillRect(Math.round(x - s), Math.round(y - 4 * s), 2 * s, 8 * s);
+    ctx.fillRect(Math.round(x - 4 * s), Math.round(y - s), 8 * s, 2 * s);
+    ctx.fillRect(Math.round(x - 2 * s), Math.round(y - 2 * s), 4 * s, 4 * s);
+  }
+  function pet(ctx, x, y, scale, time, excited) {
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y + Math.sin(time * 2) * (excited ? 1.5 : .5)));
+    ctx.scale(scale, scale);
+    ctx.fillStyle = C.pet;
+    ctx.fillRect(6, 0, 54, 39);
+    ctx.fillRect(0, 13, 6, 13);
+    ctx.fillRect(60, 13, 6, 13);
+    [6, 18, 42, 54].forEach(x => ctx.fillRect(x, 39, 6, 13));
+    ctx.fillStyle = '#140E0A';
+    const blink = time % 4.8 > 4.65;
+    ctx.fillRect(12, blink ? 17 : 13, 6, blink ? 2 : 6.5);
+    ctx.fillRect(48, blink ? 17 : 13, 6, blink ? 2 : 6.5);
+    ctx.restore();
+  }
+
+  class ThinCubeGames {
+    constructor(onEvent) {
+      this.onEvent = typeof onEvent === 'function' ? onEvent : function () {};
+      this.reset();
+    }
+    reset() {
+      this.index = 0;
+      this.input = { x: 0, y: 0 };
+      this.rounds = [
+        { active: false, started: false, score: 0, dwell: 0, flash: 0, cursor: { x: 159, y: 76 }, target: 0 },
+        { active: false, started: false, score: 0, time: 20, elapsed: 0, next: .4, stars: [], combo: 0, best: 0, flash: 0, seed: 0 },
+        { active: false, started: false, score: 0, level: 0, ball: { x: 29, y: 101, vx: 0, vy: 0 }, done: false, flash: 0 },
+        { active: false, started: false, score: 0, shots: 3, ball: null, trail: [], rings: this.makeRings(0), done: false, level: 0, flash: 0 }
+      ];
+    }
+    makeRings(level) {
+      return [{ x: 87, y: 63 }, { x: 150, y: 59 }, { x: 204, y: 86 }].map((p, i) => ({ x: p.x, y: p.y + (level % 3 - 1) * (i === 1 ? 6 : -3), hit: false }));
+    }
+    get state() {
+      const r = this.rounds[this.index];
+      let status = !r.started ? 'ready' : r.active ? 'playing' : 'paused';
+      if ((this.index === 1 && r.time <= 0) || r.done) status = 'complete';
+      return { index: this.index, name: names[this.index], active: r.active, score: r.score, status };
+    }
+    select(index) {
+      this.pause();
+      this.index = ((Number(index) || 0) % 4 + 4) % 4;
+      this.pause();
+      this.input = { x: 0, y: 0 };
+      return this.state;
+    }
+    pause() {
+      this.rounds[this.index].active = false;
+      return this.state;
+    }
+    move(x, y) {
+      this.input.x = clamp(Number(x) || 0, -1, 1);
+      this.input.y = clamp(Number(y) || 0, -1, 1);
+    }
+    start() {
+      const r = this.rounds[this.index];
+      if (this.index === 1 && r.time <= 0) {
+        Object.assign(r, { score: 0, time: 20, elapsed: 0, next: .4, stars: [], combo: 0, best: 0, seed: 0 });
+      }
+      if (this.index === 2 && r.done) {
+        r.level = (r.level + 1) % 3;
+        r.done = false;
+        r.ball = { x: 29, y: 101, vx: 0, vy: 0 };
+      }
+      if (this.index === 3 && r.done) {
+        if (r.score === 3) r.level++;
+        Object.assign(r, { score: 0, shots: 3, ball: null, trail: [], rings: this.makeRings(r.level), done: false });
+      }
+      const first = !r.started;
+      r.started = true;
+      r.active = true;
+      if (first) this.onEvent('开始' + names[this.index] + '，移动指针或使用方向键控制倾斜');
+      return this.state;
+    }
+    action() {
+      const r = this.rounds[this.index];
+      if (!r.active || r.done) return this.start();
+      if (this.index === 3 && !r.ball && r.shots > 0) {
+        const aim = this.launchAim();
+        r.ball = { x: 22, y: 105, vx: Math.cos(aim.angle) * aim.power, vy: Math.sin(aim.angle) * aim.power };
+        r.shots--;
+        r.trail = [];
+        this.onEvent('念力发射 · 剩余 ' + r.shots + ' 发');
+      }
+      return this.state;
+    }
+    launchAim() {
+      return { angle: -.88 + this.input.x * .4, power: 132 - this.input.y * 35 };
+    }
+    walls(level) {
+      const patterns = [
+        [{ x: 68, y: 43, w: 6, h: 43 }, { x: 139, y: 76, w: 6, h: 36 }],
+        [{ x: 72, y: 72, w: 6, h: 40 }, { x: 138, y: 43, w: 6, h: 41 }, { x: 183, y: 89, w: 38, h: 5 }],
+        [{ x: 63, y: 43, w: 6, h: 44 }, { x: 112, y: 82, w: 6, h: 30 }, { x: 161, y: 43, w: 6, h: 43 }]
+      ];
+      return patterns[level % 3];
+    }
+    update(dt) {
+      dt = clamp(Number(dt) || 0, 0, .05);
+      const r = this.rounds[this.index];
+      r.flash = Math.max(0, r.flash - dt);
+      if (!r.active) return;
+      if (this.index === 0) this.updateExplore(r, dt);
+      if (this.index === 1) this.updateCatch(r, dt);
+      if (this.index === 2) this.updateMaze(r, dt);
+      if (this.index === 3) this.updateLaunch(r, dt);
+    }
+    updateExplore(r, dt) {
+      const targets = [{ x: 190, y: 62 }, { x: 126, y: 95 }, { x: 201, y: 100 }, { x: 131, y: 58 }];
+      const target = targets[r.target];
+      const desired = { x: 161 + this.input.x * 58, y: 78 + this.input.y * 29 };
+      const ease = Math.min(1, dt * 13);
+      r.cursor.x += (desired.x - r.cursor.x) * ease;
+      r.cursor.y += (desired.y - r.cursor.y) * ease;
+      r.dwell = distance(r.cursor, target) < 13 ? r.dwell + dt : Math.max(0, r.dwell - dt * 2);
+      if (r.dwell > .85) {
+        r.dwell = 0;
+        r.flash = .8;
+        r.score++;
+        this.onEvent('扫描完成 · 发现' + ['芯片', '晶体', '轨道', '信号'][r.target]);
+        r.target = (r.target + 1) % 4;
+      }
+    }
+    updateCatch(r, dt) {
+      r.time = Math.max(0, r.time - dt);
+      r.elapsed += dt;
+      r.next -= dt;
+      const paddle = 132 + this.input.x * 80;
+      if (r.next <= 0) {
+        r.seed++;
+        r.stars.push({ x: 42 + ((r.seed * 67) % 177), y: 44, speed: 27 + r.seed % 5 * 3 });
+        r.next = .8;
+      }
+      for (let i = r.stars.length - 1; i >= 0; i--) {
+        const s = r.stars[i];
+        s.y += s.speed * dt;
+        if (s.y >= 102) {
+          if (Math.abs(s.x - paddle) < 21) {
+            r.score++;
+            r.combo++;
+            r.best = Math.max(r.best, r.combo);
+            r.flash = .3;
+            if (r.combo === 1 || r.combo % 3 === 0) this.onEvent('接住星星 · ' + r.score + ' 颗 / ' + r.combo + ' 连击');
+          } else r.combo = 0;
+          r.stars.splice(i, 1);
+        }
+      }
+      if (r.time === 0) {
+        r.active = false;
+        this.onEvent('接星结束 · 共 ' + r.score + ' 颗，最高 ' + r.best + ' 连击');
+      }
+    }
+    updateMaze(r, dt) {
+      const b = r.ball;
+      for (let n = 0; n < 3; n++) {
+        const step = dt / 3;
+        b.vx = clamp((b.vx + this.input.x * 165 * step) * Math.pow(.3, step), -73, 73);
+        b.vy = clamp((b.vy + this.input.y * 165 * step) * Math.pow(.3, step), -73, 73);
+        b.x = clamp(b.x + b.vx * step, 22, 218);
+        b.y = clamp(b.y + b.vy * step, 47, 108);
+        for (const wall of this.walls(r.level)) {
+          const near = { x: clamp(b.x, wall.x, wall.x + wall.w), y: clamp(b.y, wall.y, wall.y + wall.h) };
+          const dx = b.x - near.x, dy = b.y - near.y, d = Math.hypot(dx, dy);
+          if (d < 4.5) {
+            if (d > .001) {
+              b.x += dx / d * (4.5 - d);
+              b.y += dy / d * (4.5 - d);
+              const inward = b.vx * dx / d + b.vy * dy / d;
+              if (inward < 0) { b.vx -= inward * dx / d; b.vy -= inward * dy / d; }
+            } else {
+              const left = Math.abs(b.x - wall.x), right = Math.abs(b.x - wall.x - wall.w);
+              const top = Math.abs(b.y - wall.y), bottom = Math.abs(b.y - wall.y - wall.h);
+              const min = Math.min(left, right, top, bottom);
+              if (min === left) { b.x = wall.x - 4.5; b.vx = 0; }
+              else if (min === right) { b.x = wall.x + wall.w + 4.5; b.vx = 0; }
+              else if (min === top) { b.y = wall.y - 4.5; b.vy = 0; }
+              else { b.y = wall.y + wall.h + 4.5; b.vy = 0; }
+            }
+          }
+        }
+      }
+      if (distance(b, { x: 209, y: 55 }) < 9) {
+        r.done = true;
+        r.active = false;
+        r.score++;
+        this.onEvent('星核归位 · 第 ' + (r.level + 1) + ' 关完成，按 A 进入下一关');
+      }
+    }
+    updateLaunch(r, dt) {
+      const b = r.ball;
+      if (!b) return;
+      b.vy += 84 * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      r.trail.push({ x: b.x, y: b.y });
+      if (r.trail.length > 20) r.trail.shift();
+      for (const ring of r.rings) {
+        if (!ring.hit && distance(b, ring) < 11) {
+          ring.hit = true;
+          r.score++;
+          r.flash = .4;
+          this.onEvent('点亮星环 · ' + r.score + ' / 3');
+        }
+      }
+      if (b.x > 239 || b.y > 118 || b.y < 23) {
+        r.ball = null;
+        r.trail = [];
+        if (r.shots === 0 || r.score === 3) {
+          r.done = true;
+          r.active = false;
+          this.onEvent(r.score === 3 ? '三个星环全部点亮 · 按 A 挑战下一关' : '本轮点亮 ' + r.score + ' 个星环 · 按 A 再试一次');
+        }
+      }
+    }
+    draw(ctx, time) {
+      const r = this.rounds[this.index];
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 22, 240, 97); ctx.clip();
+      ctx.fillStyle = C.bg; ctx.fillRect(0, 22, 240, 97);
+      text(ctx, labels[this.index], 10, 33, C.amber, 9);
+      if (!r.started) {
+        pet(ctx, 28, 56, .8, time, false);
+        text(ctx, ['TILT TO SCAN', '20 SECOND ROUND', 'ROLL TO THE CORE', '3 SHOTS / 3 RINGS'][this.index], 94, 68, C.green, 8);
+        text(ctx, 'PRESS A TO START', 94, 88, C.amber, 8);
+        text(ctx, 'B : NEXT GAME', 94, 102, C.dim, 7);
+      } else if (this.index === 0) this.drawExplore(ctx, r, time);
+      else if (this.index === 1) this.drawCatch(ctx, r, time);
+      else if (this.index === 2) this.drawMaze(ctx, r, time);
+      else this.drawLaunch(ctx, r, time);
+      ctx.restore();
+    }
+    drawExplore(ctx, r, time) {
+      const targets = [{ x: 190, y: 62 }, { x: 126, y: 95 }, { x: 201, y: 100 }, { x: 131, y: 58 }];
+      const target = targets[r.target];
+      pet(ctx, 17, 56, .9, time, r.flash > 0);
+      text(ctx, String(r.score).padStart(2, '0') + ' FOUND', 232, 33, C.green, 8, 'right');
+      ctx.strokeStyle = '#30291F'; ctx.lineWidth = .5;
+      for (let x = 101; x < 230; x += 16) { ctx.beginPath(); ctx.moveTo(x, 42); ctx.lineTo(x, 112); ctx.stroke(); }
+      for (let y = 45; y < 114; y += 16) { ctx.beginPath(); ctx.moveTo(99, y); ctx.lineTo(230, y); ctx.stroke(); }
+      star(ctx, target.x, target.y, C.amber, .8);
+      const x = Math.round(r.cursor.x), y = Math.round(r.cursor.y);
+      ctx.strokeStyle = r.dwell > 0 ? C.green : C.amber; ctx.lineWidth = 1;
+      ctx.strokeRect(x - 10, y - 10, 20, 20);
+      ctx.beginPath(); ctx.moveTo(x - 15, y); ctx.lineTo(x - 6, y); ctx.moveTo(x + 6, y); ctx.lineTo(x + 15, y); ctx.moveTo(x, y - 15); ctx.lineTo(x, y - 6); ctx.moveTo(x, y + 6); ctx.lineTo(x, y + 15); ctx.stroke();
+      if (r.dwell > 0) { ctx.fillStyle = C.green; ctx.fillRect(x - 10, y + 13, 20 * clamp(r.dwell / .85, 0, 1), 2); }
+      if (r.flash > 0) text(ctx, 'DISCOVERED!', 13, 111, C.green, 7);
+    }
+    drawCatch(ctx, r, time) {
+      text(ctx, Math.ceil(r.time) + 's', 232, 33, r.time < 6 ? C.pet : C.green, 9, 'right');
+      if (r.time === 0) {
+        pet(ctx, 21, 58, .8, time, true);
+        text(ctx, r.score + ' STARS', 100, 66, C.green, 15);
+        text(ctx, 'BEST COMBO ' + r.best, 100, 83, C.amber, 8);
+        text(ctx, 'A : PLAY AGAIN', 100, 103, C.dim, 8);
+        return;
+      }
+      pet(ctx, 9, 76, .42, time, r.flash > 0);
+      r.stars.forEach(s => star(ctx, s.x, s.y, C.amber, .7));
+      ctx.fillStyle = r.flash > 0 ? C.green : C.pet;
+      const x = 132 + this.input.x * 80;
+      ctx.fillRect(Math.round(x - 20), 105, 40, 4);
+      ctx.fillRect(Math.round(x - 22), 102, 4, 5);
+      ctx.fillRect(Math.round(x + 18), 102, 4, 5);
+      text(ctx, r.score + ' STARS', 12, 45, C.green, 7);
+      if (r.combo > 1) text(ctx, 'x' + r.combo, x, 99, C.green, 7, 'center');
+    }
+    drawMaze(ctx, r, time) {
+      text(ctx, 'LV.' + (r.level + 1), 230, 33, C.green, 8, 'right');
+      if (r.done) {
+        star(ctx, 60, 78, C.green, 3);
+        text(ctx, 'CORE RESTORED', 93, 71, C.green, 10);
+        text(ctx, 'A : NEXT LEVEL', 93, 91, C.amber, 8);
+        return;
+      }
+      ctx.strokeStyle = C.faint; ctx.lineWidth = 1; ctx.strokeRect(17.5, 42.5, 205, 70);
+      ctx.fillStyle = C.faint; this.walls(r.level).forEach(w => ctx.fillRect(w.x, w.y, w.w, w.h));
+      ctx.strokeStyle = C.green; ctx.beginPath(); ctx.arc(209, 55, 8, 0, Math.PI * 2); ctx.stroke();
+      star(ctx, 209, 55, C.green, .6);
+      ctx.fillStyle = C.amber; ctx.beginPath(); ctx.arc(r.ball.x, r.ball.y, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#FFE1A2'; ctx.fillRect(Math.round(r.ball.x - 1), Math.round(r.ball.y - 2), 2, 2);
+    }
+    drawLaunch(ctx, r, time) {
+      text(ctx, r.shots + ' SHOTS / ' + r.score + ' RINGS', 230, 33, C.green, 7, 'right');
+      if (r.done) {
+        pet(ctx, 21, 57, .85, time, r.score === 3);
+        text(ctx, r.score === 3 ? 'ALL RINGS LIT!' : r.score + ' / 3 RINGS LIT', 96, 69, C.green, 9);
+        text(ctx, r.score === 3 ? 'A : NEXT LEVEL' : 'A : TRY AGAIN', 96, 91, C.amber, 8);
+        return;
+      }
+      r.rings.forEach(ring => {
+        ctx.strokeStyle = ring.hit ? C.green : C.faint; ctx.lineWidth = ring.hit ? 2 : 1;
+        ctx.beginPath(); ctx.arc(ring.x, ring.y, 9, 0, Math.PI * 2); ctx.stroke();
+        if (ring.hit) star(ctx, ring.x, ring.y, C.green, .6);
+      });
+      pet(ctx, 7, 88, .35, time, false);
+      const aim = this.launchAim();
+      if (!r.ball) {
+        ctx.strokeStyle = C.amber; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(22, 105); ctx.lineTo(22 + Math.cos(aim.angle) * 23, 105 + Math.sin(aim.angle) * 23); ctx.stroke();
+        // Short dotted preview makes angle and power understandable without solving the shot.
+        ctx.fillStyle = C.faint;
+        for (let t = .15; t < .9; t += .15) {
+          const x = 22 + Math.cos(aim.angle) * aim.power * t;
+          const y = 105 + Math.sin(aim.angle) * aim.power * t + 42 * t * t;
+          if (y > 39 && y < 114) ctx.fillRect(x, y, 1.5, 1.5);
+        }
+        text(ctx, 'A:FIRE', 231, 112, C.dim, 7, 'right');
+      }
+      r.trail.forEach((p, i) => { ctx.fillStyle = i % 2 ? C.faint : C.dim; ctx.fillRect(p.x, p.y, 1, 1); });
+      if (r.ball) { ctx.fillStyle = C.amber; ctx.beginPath(); ctx.arc(r.ball.x, r.ball.y, 2.5, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = C.faint; ctx.fillRect(53, 110, 50, 2);
+      ctx.fillStyle = C.green; ctx.fillRect(53, 110, 50 * (aim.power - 97) / 70, 2);
+    }
+  }
+  window.ThinCubeGames = ThinCubeGames;
+})();
+
+</script>
+  <script>
+(function () {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+  const icons = {
+    pet: '<path d="M5 5h14v11H5zM2 9h3v4H2zm17 0h3v4h-3zM6 16v4m4-4v4m4-4v4m4-4v4M8 9v2m8-2v2"/>',
+    mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0014 0v-2M12 19v3m-4 0h8"/>',
+    game: '<path d="M7 7h10c3 0 6 11 3 12-2 1-4-3-5-3H9c-1 0-3 4-5 3C1 18 4 7 7 7zM7 10v5m-2-2h4m7-2h.1m2 3h.1"/>',
+    link: '<path d="M10 14l4-4m-6 6l-2 2a4 4 0 01-6-6l5-5a4 4 0 016 0m2 10a4 4 0 006 0l5-5a4 4 0 00-6-6l-2 2" transform="translate(1 0) scale(.9)"/>',
+    upright: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M10 5h4m-3 13h2"/>',
+    inverted: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M10 19h4m-3-13h2M3 9V5l-2 2m20 8v4l2-2"/>',
+    landscape: '<rect x="2" y="7" width="20" height="10" rx="2"/><path d="M18 10v4M6 11v2"/>',
+    down: '<path d="M5 9l7-5 7 5v7l-7 5-7-5zM5 9l7 5 7-5m-7 5v7"/>',
+    cursor: '<path d="M5 3l14 9-7 2-3 7zM14 15l4 5"/>',
+    device: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M10 5h4m-3 13h2"/>',
+    wave: '<path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/>',
+    keyboard: '<rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.1m4 0h.1m4 0h.1m4 0h.1M6 14h.1m4 0h.1m4 0h.1m4 0h.1M8 17h8"/>',
+    spark: '<path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/>',
+    moon: '<path d="M20 14a9 9 0 01-10-11 9 9 0 1010 11z"/>',
+    reset: '<path d="M3 10a9 9 0 111 8M3 4v6h6"/>',
+    expand: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/>',
+    desktop: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/>'
+  };
+  function hydrateIcons(root = document) {
+    root.querySelectorAll('[data-icon]').forEach(el => {
+      el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (icons[el.dataset.icon] || icons.spark) + '</svg>';
+    });
+  }
+  hydrateIcons();
+  const screen = $('#screen'), ctx = screen.getContext('2d');
+  const C = { bg:'#0d0d0d', amber:'#f8b000', hi:'#ffc94d', green:'#3ddc97', dim:'#735b2a', body:'#d97757', eye:'#140e0a' };
+  const defaults = () => ({ scene:'companion', pose:'upright', pane:'device', connected:true, transport:'ble', mic:true, send:true, ambient:true, speaker:true, brightness:80, gain:65, live:false, manual:false, voiceBlocked:false, holdA:false, holdB:false, mood:'idle', moodUntil:0, pair:false, asleep:false, restAt:0, thought:false, thoughtDwell:0, thoughtCaught:false, thoughtAt:0, tiltX:0, tiltY:0, aBinding:'⌥ Space', bBinding:'⌘ ⇧ M', tapBinding:'⌘ Return', tour:-1, presentation:false });
+  let s = defaults(), lastTime=0, elapsed=0, lastUi=0, toastTimer, pairTimer, lastDraw=0;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const game = new window.ThinCubeGames(message => event(message));
+  const scenes = {
+    companion:{title:'像伙伴一样回应，而非等待指令。', body:'一颗方眼、一次轻跳，用克制的动作让日常有一点温度。', hint:'点击机身 A 键；再移动指针，把念头轻轻收好', callout:'轻触，打个招呼', pane:'device', pose:'upright'},
+    voice:{title:'翻转表达意图，按住完成动作。', body:'LIVE 是传音状态，灯色是快捷键状态。松开 A，声音仍然继续。', hint:'倒置进入语音；按住 A，让对讲机悬浮到身侧', callout:'按住，保持快捷键', pane:'voice', pose:'inverted'},
+    games:{title:'倾斜一点，发现一个小宇宙。', body:'两颗按键和一个姿态传感器，构成四种轻量玩法的共同语言。', hint:'A 开始 · B 切换 · 移动指针或方向键模拟倾斜', callout:'开始 / 发射', pane:'device', pose:'landscape'},
+    pairing:{title:'连接的第一步，是建立信任。', body:'设备显示配对码，Mac 完成授权。把抽象的连接变成看得见的确认。', hint:'点击右侧「连接设备」，输入左侧屏幕六位码', callout:'设备端确认', pane:'device', pose:'upright'}
+  };
+  const tours = [
+    ['companion','先认识它，再使用它。','按 A 打个招呼。移动指针把光点带回中央，稳住一会儿。'],
+    ['voice','把它翻过来，变成语音入口。','按住 A 观察绿灯，松开后 LIVE 仍亮着。也可试试双敲机身。'],
+    ['games','横过来，留一点探索时间。','按 A 开始，移动指针控制。按 B 试试接星、迷宫与弹射。'],
+    ['pairing','最后，体验第一次连接。','点击 Mac 上的连接设备，输入左侧配对码 012345。']
+  ];
+  function event(message) {
+    $('#latest-event').textContent=message;
+    $('.event-pulse').animate([{opacity:.2,transform:'scale(1)'},{opacity:1,transform:'scale(1.8)'},{opacity:1,transform:'scale(1)'}],{duration:450});
+  }
+  function toast(message) {
+    clearTimeout(toastTimer); $('#toast').textContent=message; $('#toast').hidden=false;
+    toastTimer=setTimeout(()=>$('#toast').hidden=true,3000);
+  }
+  function releaseKeys() { s.holdA=false;s.holdB=false;$('#button-a').classList.remove('held');$('#button-b').classList.remove('held');$('#a-token')?.classList.remove('active');$('#b-token')?.classList.remove('active'); }
+  function voiceAllowed(){return s.connected&&s.mic&&s.send&&!s.asleep&&!s.pair;}
+  function reconcileVoice(){
+    const next=voiceAllowed()&&!s.voiceBlocked&&(s.manual||s.pose==='inverted');
+    if(s.live&&!next){releaseKeys();s.manual=false;}
+    s.live=next;
+  }
+  function setScene(name) {
+    const scene=scenes[name]; if(!scene)return;
+    if($('#pair-dialog').open)$('#pair-dialog').close();
+    s.scene=name;s.pane=scene.pane;s.pair=name==='pairing';s.thought=false;s.thoughtCaught=false;s.manual=false;
+    if(name==='pairing'){s.connected=false;event('发现附近的 ThinCube · 等待 PIN 配对');}
+    setPose(scene.pose, false); render();
+    if(name!=='pairing') event(name==='voice' ? s.live?'倒置已确认 · 开始模拟传音':'设备已倒置 · 请先连接并启用麦克风':name==='games'?'横屏就绪 · 按 A 开始'+game.state.name:'Clawd 已准备好，等你打个招呼。');
+  }
+  function setPose(pose, announce=true) {
+    if(announce&&!s.pair&&pose!=='down')s.scene={upright:'companion',inverted:'voice',landscape:'games'}[pose];
+    releaseKeys();s.pose=pose;s.asleep=false;s.restAt=0;s.thought=false;s.voiceBlocked=false;
+    if(pose!=='landscape')game.pause();
+    if(pose==='down'){s.restAt=elapsed+1.5;s.manual=false;}
+    if(pose==='landscape')s.pane='device';
+    if(pose==='inverted')s.pane='voice';
+    if(pose==='upright')s.pane='device';
+    if(pose!=='inverted'&&!s.manual)s.live=false;
+    reconcileVoice();
+    if(announce)event({upright:'恢复正立 · Clawd 回到陪伴状态',inverted:s.live?'倒置已确认 · 开始模拟传音':'倒置就绪 · 需要连接并启用麦克风',landscape:'横持设备 · B 切换玩法，A 开始',down:'屏幕朝下 · 稍候进入安静休息'}[pose]);
+    render();
+  }
+  function render() {
+    $$('.scenario-tab').forEach(el=>{const a=el.dataset.scene===s.scene;el.classList.toggle('active',a);el.setAttribute('aria-selected',a);});
+    $$('.pose-button').forEach(el=>{const a=el.dataset.pose===s.pose;el.classList.toggle('active',a);el.setAttribute('aria-pressed',a);});
+    $$('.mac-nav').forEach(el=>{const a=el.dataset.pane===s.pane;el.classList.toggle('active',a);el.setAttribute('aria-pressed',a);});
+    const scene=scenes[s.scene];$('#note-title').textContent=scene.title;$('#note-body').textContent=scene.body;$('#note-index').textContent=String(Object.keys(scenes).indexOf(s.scene)+1).padStart(2,'0');
+    const small=window.innerWidth<=900 ? .92:1;
+    const scale=window.innerWidth<=650?.94:small;
+    $('#device-rotator').style.transform='rotate('+({upright:-8,inverted:180,landscape:90,down:-8}[s.pose])+'deg) scale('+scale+')';
+    screen.width=s.pose==='landscape'?240:135;screen.height=s.pose==='landscape'?135:240;
+    screen.style.transform=s.pose==='landscape'?'rotate(-90deg)':s.pose==='inverted'?'rotate(180deg)':'none';
+    screen.style.width=s.pose==='landscape'?'213px':'100%';screen.style.height=s.pose==='landscape'?'118px':'100%';
+    screen.style.position='absolute';screen.style.left=s.pose==='landscape'?'-47.5px':'0';screen.style.top=s.pose==='landscape'?'47.5px':'0';
+    screen.style.opacity=s.asleep?'0':'1';screen.style.filter='brightness('+(.25+s.brightness/100*.75)+')';
+    $('#device-back').style.display=s.pose==='down'?'flex':'none';
+    $('#sleep-caption').hidden=s.pose!=='down';
+    $('#device-callout').hidden=s.pose==='landscape'||s.pose==='down';
+    $('#device-callout').innerHTML='<span class="callout-line"></span><span><strong>A</strong> '+(s.pose==='inverted'?'按住，保持快捷键':scene.callout)+'</span>';
+    const landscape=s.pose==='landscape';$('#tilt-controls').hidden=!landscape;
+    $('#hardware-hint span:last-child').textContent=s.pose==='down'?'点击正立，拿起后恢复陪伴':landscape?'A 开始 · B 切换 · 指针 / 方向键控制倾斜':s.pose==='inverted'?'按住 A/B 保持快捷键 · 松开后继续传音':scene.hint;
+    $('.coord-top').textContent=landscape?'240 × 135 PX':'135 × 240 PX';
+    $('#link-badge').innerHTML='<span style="background:'+(s.connected?'var(--status)':'var(--status-offline)')+'"></span>'+(s.connected?'双端状态同步':'等待设备授权');
+    $('#sidebar-state').textContent=s.connected?'已连接':'未连接';$('#sidebar-dot').style.background=s.connected?'var(--status)':'var(--status-offline)';
+    $('#mac-status-text').innerHTML='<span class="status-dot" style="background:'+(s.connected?'var(--status)':'var(--status-offline)')+'"></span>'+(s.connected?(s.live?'传音中':'在线')+' · ThinCube':'等待连接 · ThinCube');
+    $('#transport-text').textContent=s.transport==='ble'?'Bluetooth LE':'Wi-Fi · 2.4 GHz';
+    renderPane();
+  }
+  function toggleRow(label,key,disabled=false) {return '<div class="setting-row"><span>'+label+'</span><button class="switch" role="switch" aria-label="'+label+'" aria-checked="'+s[key]+'" data-toggle="'+key+'" '+(disabled?'disabled':'')+'></button></div>';}
+  function renderPane(){
+    $$('.mac-nav').forEach(el=>{const a=el.dataset.pane===s.pane;el.classList.toggle('active',a);el.setAttribute('aria-pressed',a);});
+    const detail=$('#mac-detail');let html='';
+    if(s.pane==='device'){
+      html='<h2 class="pane-heading">我的设备<span class="'+(s.connected?'status-positive':'')+'">'+(s.connected?'CONNECTED':'DISCOVERED')+'</span></h2><p class="pane-description">让每个动作，都有自然的回应。</p>';
+      if(!s.connected)html+='<div class="pair-card"><span data-icon="link"></span><p>附近发现一台 ThinCube<br>等待你建立信任连接</p><button class="small-button" data-action="pair">连接设备 →</button></div>';
+      else html+='<div class="device-summary"><span class="summary-device"></span><div class="summary-info"><strong>ThinCube</strong><small>Clawd · '+(s.pose==='landscape'?game.state.name:s.asleep?'安静休息':s.live?'语音传输中':'日常陪伴')+'</small></div><span class="battery-value">86<small>%</small></span></div><div class="setting-row"><span>连接方式</span><div class="segmented-small"><button data-transport="ble" class="'+(s.transport==='ble'?'active':'')+'">蓝牙</button><button data-transport="wifi" class="'+(s.transport==='wifi'?'active':'')+'">Wi-Fi</button></div></div><div class="setting-row"><label for="brightness">屏幕亮度</label><span class="inline-range"><input id="brightness" type="range" min="10" max="100" value="'+s.brightness+'" aria-label="屏幕亮度"><span id="brightness-value">'+s.brightness+'%</span></span></div><div class="setting-row"><span>姿态校准</span><span class="setting-value">已校准 ✓</span></div><div class="setting-row"><span>自动休眠</span><span class="setting-value">5 / 10 / 20 分钟</span></div><div class="setting-row"><span>连接管理</span><button class="small-button" data-action="disconnect">断开连接</button></div>';
+    }
+    if(s.pane==='voice'){
+      html='<h2 class="pane-heading">声音<span id="voice-state" class="'+(s.live?'status-positive':'')+'">'+(s.live?'LIVE · 模拟':'STANDBY')+'</span></h2><p class="pane-description">翻转设备，把想法送到屏幕另一端。</p><div class="waveform-box '+(s.live?'active':'')+'"><span class="waveform-label">'+(s.live?'SIMULATED LEVEL':'NO AUDIO CAPTURE')+'</span>'+Array.from({length:32},()=>'<i></i>').join('')+'</div>'+toggleRow('启用麦克风','mic',!s.connected)+toggleRow('允许向 Mac 传音','send',!s.connected||!s.mic)+toggleRow('环境声音互动','ambient',!s.connected||!s.mic)+toggleRow('扬声器音效','speaker',!s.connected)+'<div class="setting-row"><label for="gain">输入增益</label><span class="inline-range"><input id="gain" type="range" min="0" max="100" value="'+s.gain+'" aria-label="输入增益" '+(!s.mic||!s.connected?'disabled':'')+'><span id="gain-value">'+s.gain+'%</span></span></div><div class="setting-row"><span>BlackHole 2ch</span><span class="setting-value">演示通路已就绪</span><button class="small-button" data-action="manual" '+(!voiceAllowed()?'disabled':'')+'>'+(s.live?'停止传音':'开始传音')+'</button></div>';
+    }
+    if(s.pane==='keys'){
+      const options=['⌥ Space','⌘ ⇧ M','⌘ Return','未绑定'];
+      const select=(key,label)=>'<select class="key-select" data-binding="'+key+'" aria-label="'+label+'">'+options.map(v=>'<option '+(s[key]===v?'selected':'')+'>'+v+'</option>').join('')+'</select>';
+      html='<h2 class="pane-heading">实体快捷键<span>SIMULATED</span></h2><p class="pane-description">按住保持，松开释放。独立双敲，一触即发。</p><div class="setting-row"><span><kbd>A</kbd> 对讲时按住</span>'+select('aBinding','A 键快捷键')+'</div><div class="setting-row"><span><kbd>B</kbd> 对讲时按住</span>'+select('bBinding','B 键快捷键')+'</div><div class="setting-row"><span>双敲机身</span>'+select('tapBinding','双敲快捷键')+'</div><div class="shortcut-demo"><div class="shortcut-token '+(s.holdA?'active':'')+'" id="a-token">A<small>按住保持</small></div><div class="shortcut-token '+(s.holdB?'active':'')+'" id="b-token">B<small>按住保持</small></div><button class="shortcut-token" data-action="tap" id="tap-token">TAP × 2<small>点击模拟</small></button></div><p class="voice-caption">浏览器内反馈，不发送系统按键</p><div class="setting-row"><span>快捷键通路</span><span class="setting-value">演示已就绪 ✓</span></div>';
+    }
+    detail.innerHTML=html;hydrateIcons(detail);
+  }
+  function press(which){
+    if(which==='a'&&s.holdA||which==='b'&&s.holdB)return;
+    if(s.pose==='down'){setPose('upright');return;}
+    if(s.pair){event('请在 Mac 中输入屏幕配对码 012345');return;}
+    if(which==='a'){
+      s.holdA=true;$('#button-a').classList.add('held');
+      if(s.pose==='landscape'){game.action();event('A · '+game.state.name+' / '+(game.state.status==='playing'?'进行中':'就绪'));}
+      else if(s.live){event(s.aBinding==='未绑定'?'A 尚未绑定快捷键':'模拟按下 '+s.aBinding+' · 语音持续传输');s.pane='keys';renderPane();}
+      else{s.mood='excited';s.moodUntil=elapsed+2;s.thought=true;s.thoughtCaught=false;s.thoughtDwell=0;s.thoughtAt=elapsed;event('Clawd 轻轻一跳 · 一个念头出现了，移动指针把它收好');beep();}
+    }else{
+      s.holdB=true;$('#button-b').classList.add('held');
+      if(s.pose==='landscape'){game.select(game.state.index+1);s.tiltX=0;s.tiltY=0;$('#tilt-x').value=0;$('#tilt-y').value=0;event('B · 切换到'+game.state.name+'，按 A 开始 / 继续');renderPane();}
+      else if(s.live){event(s.bBinding==='未绑定'?'B 尚未绑定快捷键':'模拟按下 '+s.bBinding+' · 语音持续传输');s.pane='keys';renderPane();}
+      else{s.mic=!s.mic;reconcileVoice();event(s.mic?'设备麦克风已开启 · 模拟':'设备麦克风已关闭');render();}
+    }
+  }
+  function release(which){
+    const was=which==='a'?s.holdA:s.holdB;
+    if(which==='a'){s.holdA=false;$('#button-a').classList.remove('held');}else{s.holdB=false;$('#button-b').classList.remove('held');}
+    if(s.live&&was&&s.pose!=='landscape'){event('已释放 '+(which==='a'?s.aBinding:s.bBinding)+' · LIVE 仍持续传音');if(s.pane==='keys')renderPane();}
+  }
+  function tap(){
+    if(!s.live){toast('双敲快捷键在倒置传音时使用。');return;}
+    s.pane='keys';renderPane();$('#tap-token')?.classList.add('active');setTimeout(()=>$('#tap-token')?.classList.remove('active'),650);
+    event(s.tapBinding==='未绑定'?'双敲尚未绑定':'双敲 · 模拟一次 '+s.tapBinding+' 的按下与释放');
+  }
+  function beep(){
+    if(!s.speaker||s.live)return;
+    // This locally generated confirmation tone is optional; no microphone is requested.
+    try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;const a=new Audio();const o=a.createOscillator(),g=a.createGain();o.type='sine';o.frequency.setValueAtTime(680,a.currentTime);o.frequency.exponentialRampToValueAtTime(960,a.currentTime+.1);g.gain.setValueAtTime(0,a.currentTime);g.gain.linearRampToValueAtTime(.018,a.currentTime+.01);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+.15);o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+.16);o.onended=()=>a.close();}catch{}
+  }
+  function openPair(){s.pair=true;s.pose='upright';s.live=false;s.manual=false;render();$('#pair-pin').value='';$('#pin-error').textContent='';$('#pair-dialog').showModal();}
+  function setPage(name){
+    $('#demo-page').hidden=name!=='demo';$('#story-page').hidden=name!=='story';
+    $$('.nav-link').forEach(el=>{el.classList.toggle('active',el.dataset.page===name);if(el.dataset.page===name)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
+    if(name==='story'){endTour();game.pause();releaseKeys();if(s.presentation)togglePresentation();}
+    location.hash=name;window.scrollTo({top:0,behavior:reducedMotion?'instant':'smooth'});
+  }
+  function showTour(index){s.tour=index;const t=tours[index];setScene(t[0]);$('#tour-counter').textContent=String(index+1).padStart(2,'0')+' / 04';$('#tour-title').textContent=t[1];$('#tour-description').textContent=t[2];$('#tour-next').innerHTML=index===3?'完成体验 <span>✓</span>':'下一个片段 <span>→</span>';$('#tour-progress').style.width=(index+1)*25+'%';$('#tour-bar').hidden=false;$('.lab').scrollIntoView({behavior:reducedMotion?'instant':'smooth',block:'start'});}
+  function endTour(){s.tour=-1;$('#tour-bar').hidden=true;}
+  function togglePresentation(){s.presentation=!s.presentation;document.body.classList.toggle('is-presentation',s.presentation);$('#presentation-button').innerHTML='<span data-icon="expand"></span>'+(s.presentation?'退出演示':'演示模式');hydrateIcons($('#presentation-button'));window.scrollTo({top:0});render();}
+  function text(value,x,y,color=C.amber,size=8,align='left'){ctx.fillStyle=color;ctx.font=size+'px ui-monospace, SFMono-Regular, Menlo, monospace';ctx.textAlign=align;ctx.textBaseline='alphabetic';ctx.fillText(value,x,y);}
+  function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(Math.round(x),Math.round(y),Math.ceil(w),Math.ceil(h));}
+  function line(x,y,w,c){rect(x,y,w,1,c);}
+  function star(x,y,scale=1,color=C.hi){rect(x-3*scale,y,7*scale,scale,color);rect(x,y-3*scale,scale,7*scale,color);rect(x-scale,y-scale,3*scale,3*scale,color);}
+  function pet(x,y,k,t){
+    const excited=s.mood==='excited'&&elapsed<s.moodUntil;
+    let bounce=excited?Math.abs(Math.sin((s.moodUntil-elapsed)*4))*-4:reducedMotion?0:Math.sin(t*1.7)*.6;
+    if(s.live)bounce=-Math.sin(t*4)*.5-(s.holdA?1:0);
+    ctx.save();ctx.translate(Math.round(x),Math.round(y+bounce));ctx.scale(k,k);
+    const skin=s.asleep?'#8a4a34':C.body;
+    [6,18,42,54].forEach(a=>rect(a,39,6,13,skin));rect(0,13-(s.live?2:0),6,13,skin);rect(60,13-(s.live?2:0),6,13,skin);rect(6,0,54,39,skin);
+    const blink=!reducedMotion&&t%4.6>4.43;const h=s.asleep||blink?1.5:6.5;const eyeShift=s.live?1:Math.sin(t*.7)>0?1:0;
+    rect(12+eyeShift,19.5-h,6,h,C.eye);rect(48+eyeShift,19.5-h,6,h,C.eye);
+    if(excited&&!s.live){star(-4,8,.5);star(71,23,.5);}
+    if(s.live){const rx=75,ry=s.holdA?3:24+Math.sin(t*2);rect(rx+10,ry-13,3,14,'#b5a58c');rect(rx,ry,17,29,'#87755a');rect(rx+2,ry+3,13,23,'#302a23');rect(rx+4,ry+6,9,5,'#a68543');for(let n=0;n<3;n++)rect(rx+4,ry+14+n*3,8,1.5,'#a18a66');rect(rx+14,ry+12,3,8,s.holdA?C.green:'#ff4d4f');star(rx-4,ry+12,.25);star(rx-7,ry+24,.25);}
+    ctx.restore();
+  }
+  function statusHeader(width,landscape){
+    text(s.live?'LIVE':s.connected?'BLE':'---',5,11,s.live?C.green:C.amber,7);
+    if(s.transport==='wifi'&&s.connected&&!s.live){rect(4,3,22,10,C.bg);text('WiFi',4,11,C.amber,7);}
+    const bx=width-29;ctx.strokeStyle=C.amber;ctx.lineWidth=1;ctx.strokeRect(bx,4,18,8);rect(bx+18,6,2,4,C.amber);rect(bx+2,6,12,4,C.amber);line(4,18,width-8,C.dim);
+    if(landscape)text(game.state.name==='目标探索'?'EXPLORE':game.state.index===1?'CATCH':game.state.index===2?'MAZE':'LAUNCH',width/2,11,C.amber,7,'center');
+  }
+  function draw(t,dt){
+    const w=screen.width,h=screen.height;rect(0,0,w,h,C.bg);if(s.asleep)return;
+    if(s.pose==='landscape'&&!s.pair){statusHeader(w,true);game.move(s.tiltX,s.tiltY);if(!$('#demo-page').hidden&&!document.hidden&&!$$('dialog[open]').length)game.update(dt);game.draw(ctx,t);line(4,119,w-8,C.dim);text('A:PLAY',5,131,C.amber,7);text('B:NEXT',w-5,131,C.amber,7,'right');return;}
+    statusHeader(135,false);
+    if(s.pair){text('HELLO,',8,46,C.amber,16);text('THINCUBE.',8,65,C.amber,16);text(s.connected?'PAIRED':'PAIR PIN',8,94,C.dim,8);text('012345',7,122,C.hi,27);text('Connect on your Mac',8,143,C.amber,7);line(8,158,119,C.dim);pet(45,173,.68,t);text(s.transport==='ble'?'BLUETOOTH LE':'WI-FI',8,230,C.green,7);return;}
+    text(s.live?'VOICE':'CLAWD',8,43,C.amber,19);text(s.live?'STAY IN THE FLOW.':s.mic?'A LITTLE CURIOUS.':'QUIET COMPANY.',8,57,C.dim,6);
+    pet(s.live?10:16,s.live?92:82,s.live?1.15:1.55,t);
+    if(s.live){
+      const level=.25+(.5+.5*Math.sin(t*9))*.6;
+      for(let i=0;i<22;i++){const bh=3+Math.abs(Math.sin(t*7+i*1.7))*17*level;rect(10+i*5.2,174-bh/2,3,bh,C.green);}
+      text(s.holdA?'SHORTCUT HELD':s.holdB?'B KEY HELD':'AUDIO IS LIVE',8,195,C.green,8);
+      text('Release key, keep talking.',8,208,C.dim,6);
+    }else if(s.thought){
+      if(!s.thoughtCaught){const targetX=67+s.tiltX*44,targetY=165+s.tiltY*15;ctx.strokeStyle='#554725';ctx.strokeRect(57,155,20,20);star(targetX,targetY,.65);if(Math.hypot(targetX-67,targetY-165)<9&&elapsed-s.thoughtAt>.8)s.thoughtDwell+=dt;else s.thoughtDwell=0;if(s.thoughtDwell>1.2){s.thoughtCaught=true;s.mood='excited';s.moodUntil=elapsed+2;event('You caught it! · 一个小小念头，被稳稳收好');beep();}text('I dropped a thought.',8,190,C.amber,8);text('Catch it gently?',8,203,C.amber,8);}else{text('You caught it!',8,185,C.hi,9);text('Can we keep it?',8,201,C.amber,8);star(111,175,.5);}
+    }else{text('A tiny world,',8,186,C.amber,9);text('a little wonder.',8,202,C.amber,9);}
+    text(s.connected?'● Mac online':'○ Mac offline',8,221,s.connected?C.green:C.dim,7);line(4,227,127,C.dim);text(s.live?'A:KEY':'A:PLAY',8,238,C.amber,7);text(s.live?'B:KEY':'B:MUTE',128,238,C.amber,7,'right');
+  }
+  function animate(timestamp){
+    const dt=Math.min((timestamp-lastTime)/1000||0,.05);lastTime=timestamp;elapsed+=dt;
+    if(s.restAt&&elapsed>=s.restAt){s.restAt=0;s.asleep=true;reconcileVoice();event('屏幕朝下 1.5 秒 · 安静休息，拿起即可唤醒');render();}
+    if(pressed.size&&(s.pose==='landscape'||s.thought)){
+      const x=(pressed.has('ArrowRight')?1:0)-(pressed.has('ArrowLeft')?1:0);
+      const y=(pressed.has('ArrowDown')?1:0)-(pressed.has('ArrowUp')?1:0);
+      s.tiltX=Math.max(-1,Math.min(1,s.tiltX+x*dt*.8));s.tiltY=Math.max(-1,Math.min(1,s.tiltY+y*dt*.8));
+      $('#tilt-x').value=s.tiltX*100;$('#tilt-y').value=s.tiltY*100;
+    }
+    // Render at 30 fps while physics uses real elapsed frame time.
+    if(timestamp-lastDraw>=32){draw(reducedMotion?0:elapsed,Math.min((timestamp-lastDraw)/1000,.05));lastDraw=timestamp;}
+    if(timestamp-lastUi>90){lastUi=timestamp;const waves=$$('.waveform-box i');waves.forEach((el,i)=>el.style.height=(s.live?3+Math.abs(Math.sin(elapsed*8+i*1.5))*24*s.gain/100:3)+'px');}
+    requestAnimationFrame(animate);
+  }
+  document.addEventListener('click',e=>{
+    const tab=e.target.closest('[data-scene]');if(tab){setScene(tab.dataset.scene);return;}
+    const pose=e.target.closest('[data-pose]');if(pose){setPose(pose.dataset.pose);return;}
+    const pane=e.target.closest('[data-pane]');if(pane){s.pane=pane.dataset.pane;render();return;}
+    const page=e.target.closest('[data-page]');if(page){setPage(page.dataset.page);return;}
+    const close=e.target.closest('[data-close]');if(close){$('#'+close.dataset.close).close();return;}
+    const toggle=e.target.closest('[data-toggle]');if(toggle&&!toggle.disabled){s[toggle.dataset.toggle]=!s[toggle.dataset.toggle];if(toggle.dataset.toggle==='mic'&&!s.mic)s.manual=false;reconcileVoice();event(toggle.getAttribute('aria-label')+(s[toggle.dataset.toggle]?'已开启':'已关闭'));render();return;}
+    const transport=e.target.closest('[data-transport]');if(transport&&s.transport!==transport.dataset.transport){s.transport=transport.dataset.transport;s.manual=false;s.voiceBlocked=true;releaseKeys();s.live=false;render();event('模拟切换到 '+(s.transport==='ble'?'蓝牙':'Wi-Fi')+' · 旧语音会话已结束');toast('链路已切换。重新正立再倒置，可开始新的姿态语音。');return;}
+    const action=e.target.closest('[data-action]');if(action&&!action.disabled){
+      if(action.dataset.action==='pair')openPair();
+      if(action.dataset.action==='disconnect'){s.connected=false;s.manual=false;reconcileVoice();event('设备已断开 · 音频与快捷键已释放');render();}
+      if(action.dataset.action==='tap')tap();
+      if(action.dataset.action==='manual'){if(s.live){s.manual=false;s.voiceBlocked=true;}else{s.manual=true;s.voiceBlocked=false;}reconcileVoice();event(s.live?'手动开始模拟传音':'传音已停止 · 再次翻转或点击开始，可开启新会话');render();}
+    }
+  });
+  $('#mac-detail').addEventListener('input',e=>{
+    if(e.target.id==='brightness'){s.brightness=Number(e.target.value);$('#brightness-value').textContent=s.brightness+'%';screen.style.filter='brightness('+(.25+s.brightness/100*.75)+')';}
+    if(e.target.id==='gain'){s.gain=Number(e.target.value);$('#gain-value').textContent=s.gain+'%';}
+  });
+  $('#mac-detail').addEventListener('change',e=>{if(e.target.dataset.binding){s[e.target.dataset.binding]=e.target.value;event('快捷键已更新为 '+e.target.value+' · 仅演示反馈');}});
+  ['a','b'].forEach(which=>{
+    $('#button-'+which).addEventListener('pointerdown',e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);press(which);});
+    $('#button-'+which).addEventListener('pointerup',()=>release(which));
+    $('#button-'+which).addEventListener('pointercancel',()=>release(which));
+    $('#button-'+which).addEventListener('lostpointercapture',()=>release(which));
+    $('#button-'+which).addEventListener('click',e=>{if(e.detail===0){press(which);release(which);}});
+  });
+  $('#device').addEventListener('dblclick',e=>{if(!e.target.closest('button'))tap();});
+  $('#device-stage').addEventListener('pointermove',e=>{if(e.target.closest('button'))return;const r=e.currentTarget.getBoundingClientRect();s.tiltX=Math.max(-1,Math.min(1,((e.clientX-r.left)/r.width-.5)*2.5));s.tiltY=Math.max(-1,Math.min(1,((e.clientY-r.top)/r.height-.5)*2.5));$('#tilt-x').value=s.tiltX*100;$('#tilt-y').value=s.tiltY*100;});
+  ['x','y'].forEach(axis=>$('#tilt-'+axis).addEventListener('input',e=>s[axis==='x'?'tiltX':'tiltY']=Number(e.target.value)/100));
+  const pressed=new Set();
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){if(s.presentation)togglePresentation();if(s.tour>=0)endTour();releaseKeys();pressed.clear();return;}
+    if(e.target.closest('input,select,textarea')||$$('dialog[open]').length||$('#demo-page').hidden)return;
+    if(e.target.closest('button')&&(e.key===' '||e.key==='Enter'))return;
+    const key=e.key.toLowerCase();if(['a','b'].includes(key)){if(!e.repeat){e.preventDefault();press(key);}return;}
+    if(e.key.startsWith('Arrow')&&(s.pose==='landscape'||s.thought)){e.preventDefault();pressed.add(e.key);}
+  });
+  document.addEventListener('keyup',e=>{const key=e.key.toLowerCase();if(['a','b'].includes(key))release(key);pressed.delete(e.key);});
+  window.addEventListener('blur',()=>{releaseKeys();pressed.clear();s.tiltX=s.tiltY=0;});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseKeys();});
+  $('#pair-form').addEventListener('submit',e=>{e.preventDefault();if($('#pair-pin').value!=='012345'){$('#pin-error').textContent='配对码不一致，请再看一眼设备屏幕。';$('#pair-pin').setAttribute('aria-invalid','true');return;}$('#pair-pin').removeAttribute('aria-invalid');$('#pin-error').textContent='';const submit=$('#pair-form button[type=submit]');submit.disabled=true;submit.textContent='正在建立连接…';pairTimer=setTimeout(()=>{submit.disabled=false;submit.innerHTML='确认配对 <span>→</span>';$('#pair-dialog').close();s.connected=true;s.pair=false;s.mood='excited';s.moodUntil=elapsed+2;event('PIN 验证完成 · ThinCube 已连接，欢迎认识 Clawd');render();toast('配对成功。连接与麦克风状态已同步。');},650);});
+  $('#pair-dialog').addEventListener('close',()=>{clearTimeout(pairTimer);const b=$('#pair-form button[type=submit]');b.disabled=false;b.innerHTML='确认配对 <span>→</span>';});
+  $('#help-button').addEventListener('click',()=>{game.pause();releaseKeys();$('#help-dialog').showModal();});
+  $('#reset-button').addEventListener('click',()=>{endTour();const presentation=s.presentation;s=defaults();s.presentation=presentation;game.reset();$('#tilt-x').value=0;$('#tilt-y').value=0;render();event('演示已重置 · 所有状态回到初次见面');toast('已重置，Clawd 又准备好了。');});
+  $('#tour-button').addEventListener('click',()=>{setPage('demo');showTour(0);});
+  $('#tour-next').addEventListener('click',()=>{if(s.tour<3)showTour(s.tour+1);else{endTour();toast('四个片段已完成。继续自由探索，或查看产品与工程。');}});
+  $('#tour-close').addEventListener('click',endTour);
+  $('#presentation-button').addEventListener('click',togglePresentation);
+  $('#case-link').addEventListener('click',()=>setPage('story'));$('#back-demo').addEventListener('click',()=>setPage('demo'));
+  $('.brand').addEventListener('click',e=>{e.preventDefault();setPage('demo');});
+  let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(render,120);});
+  window.addEventListener('hashchange',()=>{const name=location.hash==='#story'?'story':'demo';if($('#story-page').hidden===(name==='story'))setPage(name);});
+  render();if(location.hash==='#story')setPage('story');requestAnimationFrame(animate);
+}());
+
+</script>
+</body>
+</html>

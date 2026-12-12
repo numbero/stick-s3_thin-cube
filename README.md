@@ -35,6 +35,8 @@ ThinCube 是基于 M5Stack StickS3 的 Clawd 电子伙伴，搭配 macOS 上位�
 
 ![ThinCube 早期高保真界面设计稿，包含竖屏伙伴、语音状态、横屏探索和电量组件](docs/assets/readme/ui-design-v2.png)
 
+求职与面试展示可直接访问[ThinCube 在线交互实验室](https://thincube-demo.pages.dev/)，或打开[离线演示](demo/portfolio/dist/index.html)：设备与 Mac 双端仿真、四款可玩横屏游戏、配对流程，以及面向产品与研发岗位的产品取舍、系统架构和工程证据。纯前端、单文件、可离线演示，详见[使用与讲解说明](demo/portfolio/README.md)。
+
 可在本地用浏览器打开[简洁配对交互稿](demo/pairing-simple.html)，切换方向、连接方式和预览倍率；[配对方案对比稿](demo/pairing-options.html)保留了此前的设计探索。素材来源与可编辑预览见[预览素材说明](docs/assets/readme/README.md)。
 
 ## 快速开始

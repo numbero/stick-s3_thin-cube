@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+const root = dirname(fileURLToPath(import.meta.url));
+const read = (name) => readFileSync(join(root, name), 'utf8');
+const html = read('dist/index.html');
+assert(!/<(?:script|link)[^>]+(?:src|href)=["'](?!data:)/i.test(html), 'Standalone output must not need external files');
+assert(!/(?:fetch\(|XMLHttpRequest|getUserMedia|requestDevice|navigator\.bluetooth)/.test(read('app.js')), 'Demo must not request hardware or network');
+assert(html.includes(read('app.js')) && html.includes(read('games.js')) && html.includes(read('styles.css')), 'Bundle must contain current source');
+
+const sandbox = { window: {} };
+vm.runInNewContext(read('games.js'), sandbox);
+const events = [];
+const game = new sandbox.window.ThinCubeGames(message => events.push(message));
+const frame = () => game.update(1 / 60);
+game.select(1);game.action();
+for (let i = 0; i < 60; i++) frame();
+const left = game.rounds[1].time;
+assert(left < 20 && left > 18.9, 'Catch timer must progress in real seconds');
+game.select(0);game.select(1);
+assert.equal(game.state.active, false, 'Returning to a game must wait for A');
+for (let i = 0; i < 60; i++) frame();
+assert.equal(game.rounds[1].time, left, 'Paused game must retain timer');
+game.action();assert.equal(game.state.active, true);
+game.pause();assert.equal(game.state.active, false);
+
+game.select(0);game.action();game.move(.5, -16 / 29);
+for (let i = 0; i < 180; i++) frame();
+assert(game.state.score >= 1, 'Dwelling at the first scan target must discover an object');
+game.select(2);game.action();game.move(1, 1);
+for (let i = 0; i < 600; i++) frame();
+const ball = game.rounds[2].ball;
+assert(Number.isFinite(ball.x) && Number.isFinite(ball.y), 'Maze collision must remain finite');
+assert(ball.x >= 17 && ball.x <= 223 && ball.y >= 40 && ball.y <= 114, 'Maze ball must stay in playfield');
+game.select(3);game.action();game.move(0, 0);game.action();
+assert.equal(game.rounds[3].shots, 2, 'A fires a limited launch shot');
+for (let i = 0; i < 600; i++) frame();
+assert.equal(game.rounds[3].ball, null, 'Shot must resolve without getting stuck');
+game.reset();assert.equal(game.state.index, 0);assert.equal(game.state.score, 0);
+console.log('通过：独立文件与当前源码一致，无外部依赖；四款游戏、计时、暂停/恢复与重置回归。');

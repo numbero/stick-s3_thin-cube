@@ -1,0 +1,24 @@
+{
+  "provider": "Cloudflare Pages",
+  "project_name": "thincube-demo",
+  "url": "https://thincube-demo.pages.dev/",
+  "deployment_method": "Wrangler CLI (Direct Upload)",
+  "asset_directory": "dist",
+  "published_asset": "index.html",
+  "sha256": "f2c4671aad40df36c22dd712cee12ed2b181d6662d3fb99c0876eb463847f744",
+  "verified_at": "2026-11-09T15:46:30.329Z",
+  "verification": {
+    "anonymous_http_status": 200,
+    "matches_local": true,
+    "browser_smoke": [
+      "voice start",
+      "A key release preserves LIVE",
+      "landscape game start and switch"
+    ],
+    "browser_errors": [],
+    "bytes": 108610
+  },
+  "production_branch": "main",
+  "deployment_id": "9dc78056-2aeb-4915-bc1c-f7756c5a50dd",
+  "deployment_url": "https://9dc78056.thincube-demo.pages.dev"
+}

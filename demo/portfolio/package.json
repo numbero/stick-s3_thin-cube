@@ -1,0 +1,20 @@
+{
+  "name": "thincube-interaction-lab",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ThinCube 产品与工程作品集：可离线运行的纯前端交互仿真",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "python3 -m http.server 4173 --bind 127.0.0.1",
+    "check": "node --check app.js && node --check games.js && node --check build.mjs && node --check verify.mjs && node --check deploy.mjs",
+    "test": "node verify.mjs",
+    "cf:login": "wrangler login --device --use-keyring --scopes account:read user:read pages:write",
+    "cf:status": "wrangler whoami --json",
+    "deploy": "node deploy.mjs",
+    "deploy:check": "node deploy.mjs --dry-run",
+    "deploy:verify": "node deploy.mjs --verify-only"
+  },
+  "devDependencies": {
+    "wrangler": "4.158.0"
+  }
+}

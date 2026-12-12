@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17191b">
+  <meta name="description" content="ThinCube 交互实验室 — 一台掌上伙伴，一次屏幕之外的交互探索。可离线体验的产品与工程作品。">
+  <title>ThinCube — 交互实验室</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%2317191b'/%3E%3Cpath d='M9 12h22v16H9zM6 17h3v6H6zm25 0h3v6h-3zM10 28h3v5h-3zm7 0h3v5h-3zm6 0h3v5h-3zm5 0h3v5h-3z' fill='%23d97757'/%3E%3Cpath d='M13 17h3v4h-3zm12 0h3v4h-3z' fill='%23140e0a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="site-shell">
+    <header class="site-header">
+      <a class="brand" href="#demo" aria-label="ThinCube 首页"><span class="brand-symbol" aria-hidden="true">⌑</span> ThinCube<span class="brand-separator"></span><span class="brand-note">交互实验室</span></a>
+      <nav class="page-nav" aria-label="主导航"><button class="nav-link active" data-page="demo" aria-current="page">体验产品</button><button class="nav-link" data-page="story">产品与工程</button></nav>
+      <div class="header-end"><span class="offline-badge"><span></span> 浏览器独立运行</span><button class="icon-button" id="help-button" aria-label="操作指南" title="操作指南">?</button></div>
+    </header>
+
+    <main id="demo-page">
+      <section class="intro">
+        <div><div class="eyebrow"><span class="tiny-square"></span> A LITTLE COMPANION. A DIFFERENT INTERFACE.</div><h1>把一点陪伴，<span>带到屏幕之外。</span></h1><p>认识 Clawd。竖着是伙伴，翻转是麦克风，横过来是一小片宇宙。</p></div>
+        <div class="intro-actions"><button class="button primary" id="tour-button"><span class="play-triangle"></span> 跟随体验 <span class="button-meta">4 个片段</span></button><button class="text-button" id="presentation-button"><span data-icon="expand"></span> 演示模式</button></div>
+      </section>
+
+      <section class="lab" aria-label="ThinCube 产品仿真">
+        <div class="lab-toolbar"><div class="lab-title"><span class="status-dot"></span><strong>LIVE PLAYGROUND</strong><span>交互仿真</span></div><div class="lab-tools"><span class="simulation-label">音频与连接为模拟数据</span><button class="text-button" id="reset-button"><span data-icon="reset"></span> 重置</button></div></div>
+        <div class="scenario-tabs" role="tablist" aria-label="体验场景">
+          <button class="scenario-tab active" data-scene="companion" role="tab" aria-selected="true"><span class="tab-num">01</span><span data-icon="pet"></span>日常陪伴<span class="tab-sub">A little personality</span></button>
+          <button class="scenario-tab" data-scene="voice" role="tab" aria-selected="false"><span class="tab-num">02</span><span data-icon="mic"></span>翻转传音<span class="tab-sub">A natural shortcut</span></button>
+          <button class="scenario-tab" data-scene="games" role="tab" aria-selected="false"><span class="tab-num">03</span><span data-icon="game"></span>横屏探索<span class="tab-sub">A moment of play</span></button>
+          <button class="scenario-tab" data-scene="pairing" role="tab" aria-selected="false"><span class="tab-num">04</span><span data-icon="link"></span>连接与配对<span class="tab-sub">A trusted connection</span></button>
+        </div>
+
+        <div class="playground">
+          <div class="hardware-panel">
+            <div class="panel-caption"><span class="overline">THE PHYSICAL SIDE</span><span class="hardware-tag">M5Stack StickS3</span></div>
+            <div class="device-stage" id="device-stage">
+              <span class="stage-coordinate coord-top">135 × 240 PX</span><span class="stage-coordinate coord-bottom">01 / PHYSICAL INTERFACE</span>
+              <div class="device-shadow"></div>
+              <div class="device-rotator" id="device-rotator">
+                <div class="device" id="device">
+                  <div class="device-top"><span></span><i></i></div>
+                  <div class="device-display"><canvas id="screen" width="135" height="240" aria-label="Clawd 实时设备屏幕"></canvas><div class="screen-glass"></div><div class="device-back" id="device-back"><span>THINCUBE</span><span>take a little rest.</span></div></div>
+                  <button class="hardware-a" id="button-a" aria-label="设备 A 键，按住或短按"><span>A</span></button>
+                  <button class="hardware-b" id="button-b" aria-label="设备侧面 B 键"><span>B</span></button>
+                  <div class="device-brand">M5<span>STACK</span></div><div class="device-bottom"><span></span></div>
+                </div>
+              </div>
+              <div class="device-callout" id="device-callout"><span class="callout-line"></span><span><strong>A</strong> 轻触，打个招呼</span></div>
+              <div class="sleep-caption" id="sleep-caption" hidden><span data-icon="moon"></span> 给彼此一点安静</div>
+            </div>
+            <div class="pose-controls" aria-label="模拟设备姿态"><button class="pose-button active" data-pose="upright" title="恢复正立"><span data-icon="upright"></span><span>正立</span></button><button class="pose-button" data-pose="inverted" title="倒置进入姿态语音"><span data-icon="inverted"></span><span>倒置</span></button><button class="pose-button" data-pose="landscape" title="横持进入探索"><span data-icon="landscape"></span><span>横持</span></button><button class="pose-button" data-pose="down" title="朝下休息"><span data-icon="down"></span><span>朝下</span></button></div>
+            <div class="hardware-hint" id="hardware-hint"><span data-icon="cursor"></span><span>点击机身 A 键，和 Clawd 打个招呼</span></div>
+            <div class="tilt-controls" id="tilt-controls" hidden><label for="tilt-x">左右倾斜</label><input type="range" id="tilt-x" min="-100" max="100" value="0" aria-label="左右倾斜"><label for="tilt-y">前后俯仰</label><input type="range" id="tilt-y" min="-100" max="100" value="0" aria-label="前后俯仰"></div>
+          </div>
+
+          <div class="software-panel">
+            <div class="panel-caption"><span class="overline">THE DIGITAL SIDE</span><span class="linked-badge" id="link-badge"><span></span> 双端状态同步</span></div>
+            <div class="mac-window">
+              <div class="mac-titlebar"><div class="traffic-lights" aria-hidden="true"><i></i><i></i><i></i></div><span>ThinCube</span><span class="mac-window-label">macOS companion</span></div>
+              <div class="mac-body">
+                <aside class="mac-sidebar"><div class="app-mark"><span data-icon="pet"></span></div><button class="mac-nav active" data-pane="device"><span data-icon="device"></span>设备</button><button class="mac-nav" data-pane="voice"><span data-icon="wave"></span>声音</button><button class="mac-nav" data-pane="keys"><span data-icon="keyboard"></span>按键</button><div class="sidebar-foot"><span class="status-dot" id="sidebar-dot"></span><span id="sidebar-state">已连接</span><small>交互演示版</small></div></aside>
+                <div class="mac-detail" id="mac-detail"></div>
+              </div>
+              <div class="mac-status"><span id="mac-status-text"><span class="status-dot"></span> 在线 · ThinCube</span><span id="transport-text">Bluetooth LE</span></div>
+            </div>
+            <div class="context-note" id="context-note"><div class="note-icon" data-icon="spark"></div><div><strong id="note-title">像伙伴一样回应，而非等待指令。</strong><p id="note-body">一颗方眼、一次轻跳，用克制的动作让日常有一点温度。</p></div><span class="note-index" id="note-index">01</span></div>
+            <div class="event-strip"><span class="event-label">刚刚发生</span><span id="latest-event" aria-live="polite">Clawd 已准备好，等你打个招呼。</span><span class="event-pulse"></span></div>
+          </div>
+        </div>
+
+        <div class="lab-footer"><div><span data-icon="keyboard"></span><span><kbd>A</kbd> 正面按键 <kbd>B</kbd> 侧面按键 <span class="footer-divider">/</span> 横屏用 <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> 模拟倾斜</span></div><span>无需硬件 · 无需授权 · 离线可用</span></div>
+      </section>
+
+      <section class="below-lab"><div class="interaction-principle"><span class="eyebrow">THE IDEA</span><h2>一个物件，四种自然的关系。</h2><p>把「点击界面」转化为拿起、翻转和倾斜。物理动作给出意图，数字界面提供清晰反馈。</p></div><button class="case-link" id="case-link"><span><small>BEHIND THE EXPERIENCE</small><strong>从产品取舍，到系统实现</strong><span>查看设计决策、架构与交付边界</span></span><span class="case-arrow">↗</span></button></section>
+    </main>
+
+    <main id="story-page" hidden>
+      <section class="story-hero"><div class="eyebrow"><span class="tiny-square"></span> PRODUCT THINKING × SOFTWARE ENGINEERING</div><h1>让一台小设备，<br>成为一个完整的产品。</h1><p>ThinCube 将情绪陪伴、实体交互与桌面工具结合。这个演示把可感知的体验与背后的系统决策放在同一个地方。</p><div class="story-tags"><span>个人项目</span><span>实体交互</span><span>ESP32-S3 / C++</span><span>macOS / Swift</span></div></section>
+      <section class="story-section story-problem"><div class="section-label">01 / 产品命题</div><div><h2>除了再打开一个窗口，<br>我们还能怎样与电脑相处？</h2><div class="story-columns"><p>桌面工具通常通过更多窗口、按钮和菜单提供能力。ThinCube 尝试把一个高频入口放回手边：用姿态表达意图，用一个有性格的角色提供反馈。</p><p>核心体验被收敛为三件事：竖屏时陪伴、倒置时向 Mac 传音、横屏时短暂探索。设备负责感知与即时反馈，Mac 负责连接、配置和音频桥接。</p></div><div class="hypothesis"><span>待验证的产品假设</span><p>自然的物理动作与清晰的状态反馈，能否降低功能切换的理解成本，同时让工具有值得留下来的情感价值？</p><small>这是设计假设；本作品不虚构用户调研、使用增长或商业成效。</small></div></div></section>
+      <section class="story-section"><div class="section-label">02 / 关键取舍</div><div><h2>让复杂能力，拥有简单的入口。</h2><div class="decision-list"><article><span>01</span><div><h3>姿态选择场景，按键完成动作</h3><p>倒置进入语音、横持进入游戏，减少层层菜单。保留 A/B 的触觉反馈，同时让屏幕与 Mac 明确显示当前场景。</p><small>取舍：姿态可能被误触发，因此需要校准、稳定判断和明确的退出路径。</small></div><span data-icon="inverted"></span></article><article><span>02</span><div><h3>传音状态与快捷键状态分别反馈</h3><p>LIVE 表示持续传音；对讲机灯色表示 A 键的按住状态。松开快捷键后仍能继续说话，避免把「松手」误解为「结束」。</p><small>取舍：反馈更精确，也需要避免角色动画掩盖真实状态。</small></div><span data-icon="wave"></span></article><article><span>03</span><div><h3>蓝牙快速开始，Wi-Fi 按需使用</h3><p>蓝牙提供直接连接路径；Wi-Fi 支持局域网传输与 Mac OTA。六位 PIN 让首次授权有清晰的设备端依据。</p><small>取舍：多链路提高灵活性，也增加配对、恢复和状态同步的工程复杂度。</small></div><span data-icon="link"></span></article><article><span>04</span><div><h3>角色表达保持克制</h3><p>无嘴、无手臂的像素 Clawd，通过眼神、位移和念力道具表达性格。朝下休息，让物件能在需要时安静下来。</p><small>取舍：减少持续动画与音效，优先保障语音、连接和系统流程的可读性。</small></div><span data-icon="pet"></span></article></div></div></section>
+      <section class="story-section system-section"><div class="section-label">03 / 系统实现</div><div><h2>体验连续，责任清晰。</h2><p class="section-intro">硬件采集、无线传输、桌面桥接各自承担明确职责。角色反馈与连接、音频、电源状态独立维护。</p><div class="architecture"><div><span data-icon="device"></span><strong>StickS3</strong><small>IMU · 麦克风 · A/B<br>C++ 状态与像素界面</small></div><span class="arch-connector">↔<small>BLE / Wi-Fi<br>协议 v1</small></span><div><span data-icon="desktop"></span><strong>ThinCube for Mac</strong><small>Swift / SwiftUI<br>连接 · 配对 · 配置</small></div><span class="arch-connector">→<small>音频桥接<br>快捷键</small></span><div><span data-icon="wave"></span><strong>目标应用</strong><small>BlackHole 2ch 输入<br>识别由目标应用负责</small></div></div><div class="engineering-grid"><article><small>CONNECTION</small><h3>连接是一个过程</h3><p>设备发现、PIN 授权、断线恢复与状态同步，让无线使用超越一次成功的握手。</p></article><article><small>VOICE</small><h3>声音需要完整通路</h3><p>设备采集，经无线链路到 Mac 和虚拟音频输入。麦克风、Mac 传音与音效分层控制；传音时优先保障音频通路。</p></article><article><small>DELIVERY</small><h3>交付可核对的版本</h3><p>固件与 Mac 独立版本，统一发行清单；CI 回归与编译；Release 固定身份签名、打包与下载回读校验。</p></article></div></div></section>
+      <section class="story-section"><div class="section-label">04 / 工程证据</div><div><h2>把体验问题，变成可验证的改进。</h2><div class="evidence-highlight"><div><span class="eyebrow">CONNECTION / 实机对照</span><div class="evidence-numbers"><span>6.78<small>秒</small></span><span>→</span><strong>1.90<small>秒</small></strong></div><p>建联中位数 · Mac 0.4.31 → 0.4.32</p></div><div><h3>用新的设备信号，结束无效的等待。</h3><p>收到所选设备的新蓝牙广播后，提前结束尚未确认的 Wi-Fi 探测。取消旧任务并更新会话身份，防止迟到响应污染新连接。</p><small>同一 Mac、同一设备与固件，USB 供电，每版 10 次全部成功。两组顺序执行；包含本地音频准备，不代表首音频延迟或所有网络环境。</small></div></div><div class="engineering-grid evidence-grid"><article><small>SESSION / 恢复边界</small><h3>恢复连接，隔离旧动作</h3><p>按键边沿通过序号去重与确认。断线、静音与休眠时释放快捷键、清理旧音频，避免重连后补放过期操作。</p></article><article><small>OTA / 结果可信</small><h3>写入后，还要启动自检</h3><p>校验型号、版本、摘要与供电，要求设备 A 确认。新版启动后连续健康 15 秒才确认成功，异常时保留回滚路径。</p></article><article><small>VERIFICATION / 来源可追溯</small><h3>每个结论，都有范围</h3><p>结果来自项目已有的建联对照、协议与 OTA 验证记录。本次浏览器演示不重新执行真机测试，也不宣称长期可靠性已被证明。</p></article></div><p class="source-note">依据：项目文档 automatic-connection-v0.4.32、thincube-protocol-v1、phone-hotspot-ota-v0.4.75。完整路径与测量限制见随附说明。</p></div></section>
+      <section class="story-section"><div class="section-label">05 / 真实边界</div><div><h2>展示体验，也交代实现边界。</h2><div class="boundary-table"><div><strong>已有项目能力</strong><p>Clawd 陪伴、四款横屏玩法、Wi-Fi / BLE、PIN 配对、姿态传音、快捷键、休眠和 OTA。以仓库当前实现为依据。</p></div><div><strong>这个浏览器演示</strong><p>设备画面、姿态、双端状态、小游戏和设置交互在前端运行；不连接真实硬件、不采集麦克风、不注入系统快捷键。</p></div><div><strong>还需要真实环境验证</strong><p>无线稳定性、传音延迟、续航、手势误触与系统授权依赖真机验收；浏览器仿真不能代替这些结论。</p></div></div><div class="story-end"><div><span class="eyebrow">TRY THE THINKING, NOT JUST THE SCREENS.</span><h3>好的取舍，应该能被体验。</h3></div><button class="button primary" id="back-demo">回到交互演示 <span>↗</span></button></div></div></section>
+    </main>
+
+    <footer class="site-footer"><span>ThinCube <span class="footer-dot">·</span> A small object. A thoughtful connection.</span><span>产品仿真 / 固件 0.4.81 · Mac 0.4.43</span></footer>
+  </div>
+
+  <div class="tour-bar" id="tour-bar" hidden><div class="tour-counter" id="tour-counter">01 / 04</div><div><strong id="tour-title"></strong><p id="tour-description"></p></div><button class="button primary" id="tour-next">下一个片段 <span>→</span></button><button class="icon-button" id="tour-close" aria-label="结束引导">×</button><div class="tour-progress" id="tour-progress"></div></div>
+  <dialog id="pair-dialog" class="modal"><form id="pair-form"><button type="button" class="modal-close icon-button" data-close="pair-dialog" aria-label="关闭配对">×</button><div class="modal-illustration" data-icon="link"></div><div class="eyebrow">A TRUSTED CONNECTION</div><h2>和你的 ThinCube 打个招呼。</h2><p>输入设备屏幕上的六位配对码，<br>让这一台 Mac 成为它信任的伙伴。</p><label class="pin-label" for="pair-pin">设备配对码</label><input id="pair-pin" class="pin-input" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required aria-describedby="pin-error pin-hint"><div id="pin-error" role="alert"></div><small id="pin-hint">演示码显示在左侧设备屏幕上</small><button class="button primary" type="submit">确认配对 <span>→</span></button><span class="modal-footnote">此过程为前端模拟，不会访问蓝牙或网络。</span></form></dialog>
+  <dialog id="help-dialog" class="modal help-modal"><button class="modal-close icon-button" data-close="help-dialog" aria-label="关闭指南">×</button><div class="eyebrow">MAKE YOURSELF AT HOME</div><h2>像拿在手里一样体验。</h2><div class="help-list"><p><kbd>A</kbd><span><strong>正面按键</strong>日常互动；语音时按住快捷键；横屏开始或发射。</span></p><p><kbd>B</kbd><span><strong>侧面按键</strong>日常切换麦克风；横屏切换玩法；语音时保持 B 快捷键。</span></p><p><span data-icon="inverted"></span><span><strong>姿态栏</strong>点击正立、倒置、横持、朝下，模拟设备姿态。</span></p><p><span data-icon="cursor"></span><span><strong>横屏操控</strong>移动设备区域内的指针、拖动倾斜滑杆，或使用方向键。</span></p></div><p class="help-note">所有音频、连接和系统快捷键均为模拟。可直接从文件打开，页面不依赖外部服务。按 Esc 关闭弹窗或退出演示模式。</p><button class="button primary" data-close="help-dialog">开始探索 <span>↗</span></button></dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script src="games.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
