@@ -2,6 +2,39 @@ import XCTest
 @testable import ThinCubeCore
 
 final class LocalVoiceGateTests: XCTestCase {
+    func testStopSupersedesPendingStartAndRequiresStandby() {
+        var gate = LocalVoiceGate()
+        XCTAssertTrue(gate.requestStart(at: 10))
+        XCTAssertFalse(gate.requestStart(at: 11))
+        gate.observe(streaming: false)
+        XCTAssertEqual(gate.pendingStart, 10)
+        gate.waitForStandby()
+        XCTAssertNil(gate.pendingStart)
+        gate.observe(streaming: true)
+        XCTAssertFalse(gate.requestStart(at: 12))
+        XCTAssertTrue(gate.blocksOutput(switching: false, updating: false))
+        gate.observe(streaming: false)
+        XCTAssertTrue(gate.requestStart(at: 13))
+        XCTAssertEqual(gate.pendingStart, 13)
+    }
+
+    func testStartConfirmationTimeoutAndDisconnect() {
+        var gate = LocalVoiceGate()
+        XCTAssertTrue(gate.requestStart(at: 10))
+        gate.observe(streaming: true)
+        XCTAssertNil(gate.pendingStart)
+        XCTAssertFalse(gate.startTimedOut(at: 20))
+        gate.observe(streaming: false)
+        XCTAssertTrue(gate.requestStart(at: 21))
+        XCTAssertFalse(gate.startTimedOut(at: 26.99))
+        XCTAssertTrue(gate.startTimedOut(at: 27))
+        gate.cancelStart()
+        XCTAssertTrue(gate.requestStart(at: 28))
+        gate.reset()
+        XCTAssertNil(gate.pendingStart)
+        XCTAssertFalse(gate.waitingForStandby)
+    }
+
     func testRejectedSwitchUnblocksWithoutAStandbySnapshot() {
         var gate = LocalVoiceGate()
         XCTAssertTrue(gate.blocksOutput(switching: true, updating: false))

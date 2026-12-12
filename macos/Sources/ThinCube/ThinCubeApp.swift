@@ -5,21 +5,41 @@ import ThinCubeCore
 
 @main struct ThinCubeApp: App {
     @NSApplicationDelegateAdaptor(ThinCubeAppDelegate.self) private var delegate
-    private static let menuBarIcon: NSImage = {
-        let image = Bundle.main.url(forResource: "MenuBarIconTemplate", withExtension: "pdf")
-            .flatMap { NSImage(contentsOf: $0) }
-            ?? NSImage(systemSymbolName: "waveform", accessibilityDescription: "ThinCube")
-            ?? NSImage(size: NSSize(width: 18, height: 18))
-        image.isTemplate = true
-        image.size = NSSize(width: 18, height: 18)
-        return image
-    }()
     var body: some Scene {
         MenuBarExtra {
             ThinCubeMenu(model: delegate.model, presentation: delegate.presentation)
         } label: {
-            Image(nsImage: Self.menuBarIcon).accessibilityLabel("ThinCube")
+            MenuBarIndicator(model: delegate.model)
         }
+    }
+}
+
+private struct MenuBarIndicator: View {
+    @ObservedObject var model: DeviceModel
+    var body: some View {
+        Image(nsImage: MenuBarIcon.image(for: model.microphoneMenu.icon))
+            .accessibilityLabel(Text("ThinCube，" + model.menuStatus))
+    }
+}
+
+private struct VoiceActionButton: View {
+    @ObservedObject var model: DeviceModel
+    var body: some View {
+        let action = model.microphoneMenu.action
+        let attempt = model.connectionProgress.attempt
+        Button(action.rawValue) {
+            Task { @MainActor in
+                // Never turn a stale Stop item into Start when the pose changes.
+                guard attempt == model.connectionProgress.attempt, action == model.microphoneMenu.action else { return }
+                if action == .stop {
+                    guard model.canStopVoice else { return }
+                    await model.command("stop")
+                } else {
+                    await model.command("start")
+                }
+            }
+        }
+        .disabled(action == .stop ? !model.canStopVoice : !model.canStartVoice)
     }
 }
 
@@ -27,8 +47,13 @@ private struct ThinCubeMenu: View {
     @ObservedObject var model: DeviceModel
     @ObservedObject var presentation: AppPresentation
     var body: some View {
-        Text(model.name)
-        Text(model.phoneUpgradeActive ? "手机升级 · 等待重新连接" : model.pairingRequired ? "等待设备配对" : !model.connected ? "设备未连接" : (model.status?.streaming == true ? "正在传音" : (model.status?.muted == true ? "麦克风已关闭" : "语音待命")))
+        Text(verbatim: MicrophoneMenu.title(name: model.name, power: model.connected ? model.status?.power : nil))
+        Text(verbatim: model.menuStatus)
+        Divider()
+        VoiceActionButton(model: model)
+        if model.connected, model.blackHole?.warning != nil {
+            Button("检查 BlackHole 音量与状态…") { presentation.showMainWindow(pane: .voice) }
+        }
         if model.pairingRequired {
             Button("完成配对…") { presentation.showMainWindow(pane: .device) }
         } else if model.bluetoothPairingHelp != nil {
@@ -38,10 +63,16 @@ private struct ThinCubeMenu: View {
             get: { model.microphoneEnabled },
             set: { value in Task { await model.setMicrophoneEnabled(value) } }
         )).disabled(!model.canEditDeviceSettings)
+        Button(model.restoringVolume ? "正在确认 BlackHole 音量…" : "恢复标准音量（BlackHole 100%）") {
+            model.restoreStandardVolume()
+        }
+        .disabled(!model.canRestoreStandardVolume)
+        .help("将 BlackHole 共享音量恢复到 0 dB（100%），所有使用它的应用都会受到影响。")
         Toggle("启用扬声器", isOn: Binding(
             get: { model.speakerEnabled },
             set: { value in Task { await model.setSpeakerEnabled(value) } }
         )).disabled(!model.canEditDeviceSettings || model.status?.soundVolume == nil)
+        Divider()
         Toggle("仅在菜单栏显示", isOn: Binding(get: { presentation.menuBarOnly }, set: { presentation.setMenuBarOnly($0) }))
         LaunchAtLoginToggle(settings: presentation.loginItemSettings) {
             presentation.showMainWindow(pane: .settings)
@@ -408,6 +439,35 @@ struct MainView: View {
             .onChange(of: model.switching) { if $0 && activeSheet == .changingNetwork { activeSheet = nil } }
             .onChange(of: model.updating) { if $0 && activeSheet == .changingNetwork { activeSheet = nil } }
     }
+    private var audioStateColor: Color {
+        switch model.audioState {
+        case .playing: return .green
+        case .interrupted, .silenced: return .red
+        case .preparing, .unavailable: return .orange
+        default: return .secondary
+        }
+    }
+    @ViewBuilder private var microphoneLevel: some View {
+        let sending = model.status?.streaming == true
+        let local = !sending && model.status?.localSound == true && model.microphoneEnabled
+        let meter = model.audioMeter
+        let reading = sending ? meter.dBFS.map { String(format: "%.1f dBFS", $0) } ?? "— dBFS" : nil
+        HStack {
+            Text(local ? "设备本地电平" : "输出电平")
+            ProgressView(value: local ? (model.status?.level ?? 0) : meter.level)
+                .tint(local ? Color.accentColor : meter.high ? .red : meter.low ? .orange : .green)
+                .accessibilityLabel(local ? "设备本地电平" : "送往 BlackHole 的电平")
+            if let reading {
+                Text(reading).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    .frame(width: 88, alignment: .trailing)
+            }
+        }
+        if sending && meter.high {
+            Text("电平接近上限，若声音失真请调低输入增益。").font(.callout).foregroundStyle(.red)
+        } else if sending && meter.low && model.blackHole?.warning == nil {
+            Text("电平偏低，请检查麦克风距离和输入增益。").font(.callout).foregroundStyle(.orange)
+        }
+    }
     private var audio: some View {
         Form {
             Section {
@@ -415,29 +475,23 @@ struct MainView: View {
                     Toggle("启用麦克风", isOn: Binding(get: { model.microphoneEnabled }, set: { value in Task { await model.setMicrophoneEnabled(value) } }))
                     VStack(alignment: .leading, spacing: 16) {
                         Toggle("允许向 Mac 传音", isOn: Binding(get: { model.status?.allowed ?? false }, set: { value in Task { await model.apply(["allowed": value]) } }))
-                            .help("开启后，可倒置设备或点击“开始持续语音”向 Mac 传音。")
+                            .help("开启后，可倒置设备或点击“开始持续传音”向 Mac 传音。")
                         SettingsSliderRow(title: "输入增益", value: $model.gain, range: 0.1...4, step: 0.1,
                                           valueLabel: String(format: "%.1f×", model.gain)) {
                             Task { await model.apply(["gain": model.gain]) }
                         }
                         .disabled(!model.canAdjustInputGain)
                         .help("允许向 Mac 传音后可调节输入增益，仅影响传给 Mac 的声音。")
+                        microphoneLevel
                         HStack {
-                            Text("输入电平")
-                            ProgressView(value: model.status?.level ?? 0).accessibilityLabel("麦克风音量")
-                        }
-                        HStack {
-                            if model.status?.streaming == true {
-                                Button("停止语音") { Task { await model.command("stop") } }
-                            } else {
-                                Button("开始持续语音") { Task { await model.command("start") } }
-                                    .disabled(!model.canStartVoice)
-                            }
+                            VoiceActionButton(model: model)
                             Spacer()
-                            Label(model.status?.streaming == true ? "正在传音" : "待命", systemImage: "mic")
-                                .foregroundStyle(model.status?.streaming == true ? .green : .secondary)
+                            Label(model.audioState.rawValue, systemImage: model.audioState == .playing ? "waveform" : "mic")
+                                .foregroundStyle(audioStateColor)
                         }
-                        if model.status?.muted != true {
+                        if model.audioState == .interrupted {
+                            Text(model.lastAudioInterruption ?? "正在等待设备恢复传音。").font(.callout).foregroundStyle(.orange)
+                        } else if model.status?.muted != true && model.audioState != .stopped {
                             Text(model.connected ? (model.status?.voiceHint ?? "等待设备状态") : "请先连接设备")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
@@ -453,14 +507,37 @@ struct MainView: View {
                         Text("麦克风已关闭，传音和环境声音互动已暂停，相关设置保留。")
                             .font(.callout).foregroundStyle(.secondary)
                     }
-                    if model.connected && !model.audioPrepared {
+                    if model.connected && model.preparingAudio {
+                        Text("正在确认 BlackHole 采样率和音频输出…").font(.callout).foregroundStyle(.secondary)
+                    } else if model.connected, let warning = model.blackHole?.warning {
+                        HStack {
+                            Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            if model.blackHole?.needsPreparation != true {
+                                Button("声音设置…") {
+                                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension?input")!)
+                                }
+                            }
+                        }.font(.callout)
+                    } else if model.connected && !model.audioPrepared {
                         Text("Mac 音频输入尚未就绪，请在下方准备音频。").font(.callout).foregroundStyle(.orange)
+                    }
+                    if model.connected, model.audioPrepared, model.blackHole?.canRestoreVolume == true || model.restoringVolume {
+                        HStack {
+                            Text("恢复到 0 dB（100%）会提高所有共用 BlackHole 的应用音量。")
+                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button(model.restoringVolume ? "确认中…" : "恢复标准音量") { model.restoreStandardVolume() }
+                                .disabled(!model.canRestoreStandardVolume)
+                        }
                     }
                 }.disabled(!model.canEditDeviceSettings)
             } header: {
                 HelpSectionHeader("麦克风", helpTitle: "麦克风帮助") {
                     HelpParagraph("麦克风总开关", "关闭后停止设备采音、向 Mac 传音及环境声音互动；下方设置保留。重新开启后，已停止的传音需要重新开始。")
-                    HelpParagraph("允许向 Mac 传音", "开启后，设备可向 Mac 传音。开始持续语音会保持传音，直到点击停止。关闭此项仍可独立使用环境声音互动。")
+                    HelpParagraph("输出电平", "显示 Mac 送往 BlackHole 的峰值，未计入系统音量和接收应用的处理。正常停顿时电平可以归零，音频中断会单独提示。")
+                    HelpParagraph("允许向 Mac 传音", "开启后，可倒立传音，或从这里和菜单栏手动开始持续传音。停止本次传音会立即停止 Mac 输出，保留麦克风设置。关闭此项仍可独立使用环境声音互动。")
                     HelpParagraph("姿态与按键", "完成校准后，屏幕朝上平放，再倒立并稍作停稳可开始传音。对讲机内 A/B 只控制各自快捷键，松开不会停止持续语音。")
                     HelpParagraph("环境声音互动", "麦克风开启时，设备在空闲主页根据环境声音显示声纹并作出反应；不向 Mac 发送环境音频。")
                     HelpParagraph("输入增益", "调整麦克风输入幅度后点击保存。")
@@ -493,14 +570,19 @@ struct MainView: View {
                 }
             }
             Section {
-                Label(!model.connected ? "连接设备后准备音频输入" : (model.audioPrepared ? "BlackHole 2ch 已就绪" : "Mac 音频输入尚未就绪"),
-                      systemImage: model.audioPrepared ? "checkmark.circle.fill" : "exclamationmark.circle")
-                    .foregroundStyle(model.audioPrepared ? .green : .secondary)
+                let ready = model.connected && model.audioPrepared && model.blackHole?.silenced != true
+                let preparedLabel = ready ? "BlackHole 2ch 已就绪" : "BlackHole 无声"
+                Label(!model.connected ? "连接设备后准备音频输入" : model.audioPrepared ? preparedLabel : "Mac 音频输入尚未就绪",
+                      systemImage: ready ? "checkmark.circle.fill" : "exclamationmark.circle")
+                    .foregroundStyle(ready ? .green : .secondary)
                 HStack {
                     if model.connected && !model.audioPrepared {
-                        Link("安装 BlackHole…", destination: URL(string: "https://github.com/ExistentialAudio/BlackHole")!)
-                        Button("准备音频") { model.prepareAudio() }
-                            .disabled(!model.connected || model.updating || model.switching)
+                        if model.blackHole == nil && !model.preparingAudio {
+                            Link("安装 BlackHole…", destination: URL(string: "https://github.com/ExistentialAudio/BlackHole")!)
+                        }
+                        Button(model.preparingAudio ? "准备中…" : "准备音频") { model.prepareAudio() }
+                            .disabled(model.preparingAudio || model.updating || model.switching)
+                            .help("将 BlackHole 2ch 准备为 48 kHz。若需要切换采样率，会影响共用此设备的应用。")
                     } else if model.connected && model.audioPrepared {
                         Button("设为系统输入") { model.selectSystemInput() }
                             .disabled(!model.connected || model.updating || model.switching)
@@ -512,7 +594,8 @@ struct MainView: View {
                 HelpSectionHeader("Mac 音频输入", helpTitle: "音频输入帮助") {
                     HelpParagraph("BlackHole 2ch", "ThinCube 通过 BlackHole 2ch 虚拟音频驱动向其他 Mac 应用提供音频，采样率为 48 kHz。安装驱动后连接设备，点击准备音频。")
                     HelpParagraph("选择输入", "可在语音、会议或录音软件中直接选择 BlackHole 2ch；设为系统输入会修改 Mac 的默认输入设备。")
-                    HelpParagraph("诊断", "音频诊断显示接收、缓冲与丢帧统计，不会开始录音。")
+                    HelpParagraph("共享音量", "BlackHole 2ch 输入与输出共用音量。恢复标准音量只在点击时执行，保持设备增益、系统默认输入及静音设置不变。")
+                    HelpParagraph("诊断", "查看本次或上次传音的首帧、输出空档和缓冲统计，不会开始录音。")
                 }
             }
         }.formStyle(.grouped)

@@ -1,0 +1,78 @@
+import XCTest
+@testable import ThinCubeCore
+
+final class MicrophoneMenuTests: XCTestCase {
+    private func menu(_ output: MicrophoneMenu.Output, _ source: MicrophoneMenu.Source? = nil,
+                      allowed: Bool = true, starting: Bool = false, warning: Bool = false) -> MicrophoneMenu {
+        MicrophoneMenu(output: output, source: source, allowed: allowed, starting: starting, warning: warning)
+    }
+
+    func testDisconnectedAndMutedDiscardStaleSessionIndicators() {
+        let offline = menu(.offline, .manual, warning: true)
+        XCTAssertEqual(offline.icon, .offline)
+        XCTAssertEqual(offline.action, .start)
+        XCTAssertEqual(offline.detail, "设备未连接")
+        let muted = menu(.muted, .inverted, warning: true)
+        XCTAssertEqual(muted.icon, .muted)
+        XCTAssertEqual(muted.detail, "麦克风已关闭")
+        XCTAssertEqual(menu(.idle, allowed: false).detail, "未允许向 Mac 传音")
+        XCTAssertEqual(menu(.idle).icon, .ready)
+        XCTAssertEqual(menu(.idle).action, .start)
+    }
+
+    func testIndicateActualSourceBeforeAndAfterFirstRender() {
+        let preparing = menu(.preparing, .inverted)
+        XCTAssertEqual(preparing.icon, .live)
+        XCTAssertEqual(preparing.detail, "倒立传音 · 准备中")
+        XCTAssertEqual(preparing.action, .stop)
+        XCTAssertEqual(menu(.preparing).icon, .ready)
+        XCTAssertEqual(menu(.playing, .inverted).detail, "倒立传音 · 正在输出")
+        let manual = menu(.playing, .manual)
+        XCTAssertEqual(manual.icon, .live)
+        XCTAssertEqual(manual.detail, "手动持续传音 · 正在输出")
+        XCTAssertEqual(manual.action, .stop)
+    }
+
+    func testOutputProblemNeverHidesTransmitterOrStopAction() {
+        for state in [MicrophoneMenu.Output.silenced, .interrupted, .unavailable] {
+            XCTAssertEqual(menu(state).icon, .warning)
+            let active = menu(state, .manual)
+            XCTAssertEqual(active.icon, .liveWarning)
+            XCTAssertEqual(active.action, .stop)
+            XCTAssertTrue(active.detail.contains(state.rawValue))
+        }
+        XCTAssertEqual(menu(.playing, .inverted, warning: true).icon, .liveWarning)
+        XCTAssertEqual(menu(.idle, warning: true).icon, .warning)
+        let stopped = menu(.stopped, .inverted)
+        XCTAssertEqual(stopped.action, .stop)
+        XCTAssertEqual(stopped.icon, .liveWarning)
+        XCTAssertTrue(stopped.detail.contains("等待设备确认"))
+    }
+
+    func testUnconfirmedManualStartCanBeStoppedWithoutClaimingTransmission() {
+        let pending = menu(.preparing, starting: true)
+        XCTAssertEqual(pending.icon, .ready)
+        XCTAssertEqual(pending.action, .stop)
+        XCTAssertTrue(pending.detail.contains("正在请求"))
+    }
+
+    func testPowerUsesDisplayReadingAndOnlyReportsConfirmedCharging() throws {
+        func title(_ percent: Int, usb: Bool = false, known: Bool = true,
+                   charging: Bool = false, low: Bool = false) throws -> String {
+            let fields: [String: Any] = ["boot": 7, "ms": 1000, "rawMv": 3890, "medianMv": 3890,
+                "filteredMv": 3890, "percent": percent, "otaPercent": 65, "source": usb ? 1 : 0,
+                "vinMv": usb ? 5000 : 0, "charging": charging, "chargeKnown": known, "low": low,
+                "cutoffMv": 2500, "failures": 0]
+            let power = try JSONDecoder().decode(PowerTelemetry.self, from: JSONSerialization.data(withJSONObject: fields))
+            return MicrophoneMenu.title(name: "ThinCube", power: power)
+        }
+        XCTAssertEqual(MicrophoneMenu.title(name: "ThinCube", power: nil), "ThinCube")
+        XCTAssertEqual(try title(82), "ThinCube · 电量 82%")
+        XCTAssertEqual(try title(0, low: true), "ThinCube · 低电量 0%")
+        XCTAssertEqual(try title(-1), "ThinCube · 电量 --%")
+        XCTAssertEqual(try title(101), "ThinCube · 电量 --%")
+        XCTAssertEqual(try title(82, usb: true, charging: true), "ThinCube · 电量 82% · 充电中")
+        XCTAssertEqual(try title(82, usb: true, known: false, charging: true), "ThinCube · 电量 82% · USB 供电")
+        XCTAssertEqual(try title(100, usb: true), "ThinCube · 电量 100% · USB 供电")
+    }
+}

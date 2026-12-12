@@ -44,7 +44,7 @@ struct DeviceStatus: Decodable {
         }
     }
     var voiceHint: String {
-        if streaming { return (held || heldB == true) ? "正在传音 · 快捷键保持中" : "正在持续传音" }
+        if streaming { return (held || heldB == true) ? "设备正在发送 · 快捷键保持中" : "设备正在发送音频" }
         switch voiceBlock {
         case "disabled": return "向 Mac 传音未开启，环境声音互动可独立使用"
         case "muted": return "麦克风已关闭，开启后可传音和使用环境声音互动"
@@ -211,8 +211,56 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         canEditDeviceSettings && speakerEnabled && status?.streaming != true
     }
     var canPreviewSpeaker: Bool { canAdjustSpeakerVolume && soundVolume > 0 }
-    var canStartVoice: Bool { canAdjustInputGain && audioPrepared }
-    @Published var audioDiagnostics = "尚未接收音频"
+    private var voiceReady: Bool {
+        canAdjustInputGain && audioPrepared && status?.transportAudioReady != false &&
+            status?.sleep?.phase != "preparing" && status?.streaming == false && !voiceGate.waitingForStandby
+    }
+    var canStartVoice: Bool { voiceReady && voiceGate.pendingStart == nil }
+    var canStopVoice: Bool {
+        connected && !switching && !updating && (status?.streaming == true || voiceGate.pendingStart != nil)
+    }
+    @Published private(set) var audioMeter = AudioMeter()
+    @Published private(set) var blackHole: BlackHoleStatus?
+    @Published private(set) var preparingAudio = false
+    @Published private(set) var restoringVolume = false
+    var canRestoreStandardVolume: Bool {
+        canEditDeviceSettings && audioPrepared && !restoringVolume && blackHole?.canRestoreVolume == true
+    }
+    private var volumeTask: Task<Void, Never>?
+    @Published private(set) var audioDiagnostics = "尚未开始传音"
+    var audioState: MicrophoneMenu.Output {
+        guard connected, let status else { return .offline }
+        if status.muted { return .muted }
+        if !status.allowed { return .idle }
+        if status.streaming && voiceGate.blocksOutput(switching: switching, updating: updating) { return .stopped }
+        if status.transportAudioReady == false { return .unavailable }
+        if !audioPrepared { return preparingAudio ? .preparing : .unavailable }
+        if blackHole?.silenced == true { return .silenced }
+        guard status.streaming else {
+            return voiceGate.pendingStart != nil || status.voiceBlock == "radio" || status.voiceBlock == "microphone" ? .preparing : .idle
+        }
+        guard monitoringAudio else { return .interrupted }
+        switch audioMeter.phase {
+        case .preparing: return .preparing
+        case .playing: return .playing
+        case .interrupted: return .interrupted
+        }
+    }
+    var microphoneMenu: MicrophoneMenu {
+        let source: MicrophoneMenu.Source? = status?.streaming == true ? (status?.manual == true ? .manual : .inverted) : nil
+        return MicrophoneMenu(output: audioState, source: source, allowed: status?.allowed == true,
+                              starting: voiceGate.pendingStart != nil, warning: blackHole?.warning != nil)
+    }
+    var menuStatus: String {
+        if phoneUpgradeActive { return "手机升级 · 等待重新连接" }
+        if pairingRequired { return "等待设备配对" }
+        if switching { return "正在切换连接方式…" }
+        if updating { return "固件升级中…" }
+        if deviceSleeping { return "设备休眠中" }
+        if connecting { return "正在连接设备…" }
+        guard connected else { return "设备未连接" }
+        return transportLabel + " · " + microphoneMenu.detail
+    }
     let keys = KeyInjector()
     let keyDiagnostics = KeyDiagnostics()
     private let powerDiagnostics = PowerDiagnostics()
@@ -234,8 +282,10 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
     private var lastStatus = Date.distantPast, lastHeartbeat = Date.distantPast
     private var sendingHeartbeat = false
     private var generation = UUID()
-    private var voiceGate = LocalVoiceGate()
-    private var lastDiagnostics = Date.distantPast
+    @Published private var voiceGate = LocalVoiceGate()
+    private var monitoringAudio = false
+    private(set) var lastAudioInterruption: String?
+    private var lastMeterUpdate = 0.0, lastDiagnostics = 0.0
     private var soundUpdateTask: Task<Void, Never>?
     private var pendingCalibration: (op: String, seq: UInt32, deadline: Date)?
     private var recovery = ConnectionRecovery(enabled: false)
@@ -349,6 +399,8 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
                 "connectionTiming": connectionDiagnostics.snapshot, "connectionLog": connectionDiagnostics.fileURL.path,
                 "transport": currentTransport, "phase": status?.transportTransaction?.phase ?? "",
                 "requestId": status?.transportTransaction?.requestId ?? "", "audioPrepared": audioPrepared,
+                "audioState": audioState.rawValue, "audioDiagnostics": audioDiagnostics,
+                "blackHoleWarning": blackHole?.warning ?? "",
                 "streaming": status?.streaming ?? false, "muted": status?.muted ?? false,
                 "statusAge": Date().timeIntervalSince(lastStatus), "received": stats.receivedFrames,
                 "renderedSamples": stats.renderedSamples, "concealed": stats.concealedFrames,
@@ -528,7 +580,6 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
             activeBLE = selected.host.hasPrefix("ble://")
             voiceGate.waitForStandby(); epoch = 0; ack = 0; keyStream = DeviceKeyStream(); gestureStream = DeviceGestureStream()
             lastStatus = Date(); lastHeartbeat = .distantPast
-            prepareAudioInBackground(attempt: attempt)
             if activeBLE {
                 base = nil; note = "正在连接蓝牙…"
                 try await discovery.ble.open(selected.host)
@@ -562,6 +613,9 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
             }
             guard generation == attempt, !Task.isCancelled else { return }
             connectionDiagnostics.mark(.credential, attempt: attempt)
+            // Do not open HAL for offline retries, unverified endpoints or PIN prompts.
+            // Keep the warm-up parallel to the authenticated handshake.
+            prepareAudioInBackground(attempt: attempt)
             // The handshake returns the first valid baseline; it is not thrown away and fetched again.
             var initialStatus: [String: Any]?
             do { initialStatus = try await authenticate(secret: secret, found: found, attempt: attempt) }
@@ -691,7 +745,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         UserDefaults.standard.set(address, forKey: "lastHost")
         UserDefaults.standard.set(address, forKey: (activeBLE ? "bleHost." : "wifiHost.") + found)
         UserDefaults.standard.set(found, forKey: "lastDeviceName"); UserDefaults.standard.set(true, forKey: "autoReconnect")
-        note = audioPrepared ? "已连接，语音待命。" : (audioPreparation.busy ? "控制已连接，正在准备音频…" : "已连接；请安装 BlackHole 2ch 后准备音频。")
+        note = audioPrepared ? "设备已连接。" : (preparingAudio ? "控制已连接，正在准备音频…" : "已连接，请在“声音”页检查 BlackHole 2ch。")
         if activeBLE && status?.transportAudioReady == false { note = "BLE 控制已连接，但当前链路 MTU 不足以传输语音。请尝试重新连接或切回 Wi-Fi。" }
         keyDiagnostics.record("连接", "\(automatic ? "自动恢复" : "连接")成功：\(found) · \(transportLabel)")
         // A physical B press can change the mode again while the host is
@@ -755,7 +809,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         preferredTransport = desired; switching = true; transportPhase = "正在请求切换…"
         // switching already blocks output. Rejection can leave the device
         // streaming, so it must not create a wait-for-standby stop latch.
-        keys.release(); buffer.setSession(nil); bleAudio.reset()
+        keys.release(); setAudioSession(nil); bleAudio.reset()
         do { try await sendControl(["op": "transport_switch", "epoch": epoch, "target": desired, "requestId": id]) }
         catch {
             if generation == attempt, transportIntent?.id == id {
@@ -782,7 +836,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
             if transportIntent?.id != transaction.requestId {
                 transportIntent = TransportIntent(id: transaction.requestId, target: transaction.target, previous: transaction.previous)
             }
-            switching = true; keys.release(); buffer.setSession(nil); bleAudio.reset()
+            switching = true; keys.release(); setAudioSession(nil); bleAudio.reset()
             if transaction.phase == "pending" {
                 if transportIntent?.rebootStarted == nil {
                     transportIntent?.rebootStarted = ProcessInfo.processInfo.systemUptime
@@ -834,7 +888,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         sleepTracker.observe(next.sleep, epoch: next.epoch, now: ProcessInfo.processInfo.systemUptime)
         deviceSleeping = false
         if next.sleep?.phase == "preparing" {
-            keys.release(); buffer.setSession(nil)
+            keys.release(); setAudioSession(nil)
             if !sleepAckInFlight, !updating, !switching, !next.streaming, !next.held, next.heldB != true,
                next.deepSleep == true, next.deepSleepAvailable == true,
                let sleepID = sleepTracker.acknowledgementNeeded {
@@ -855,7 +909,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         let keyUpdate = keyStream.receive(session: next.epoch, edge: next.edge, canInject: blocked == nil,
                                           voiceSession: next.streaming ? next.session : nil, mode: next.keyMode ?? 1)
         if keyUpdate.sessionChanged {
-            keys.release(); buffer.setSession(nil); epoch = next.epoch
+            keys.release(); setAudioSession(nil); epoch = next.epoch
             keyDiagnostics.record("连接", "按键上下文更新 epoch=\(next.epoch)，已释放上一上下文按键。")
         }
         // Preserve unsaved slider edits while device snapshots arrive ten times a second.
@@ -878,9 +932,10 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
             note = report.ok ? label + "校准成功并已保存。屏幕朝上平放后再倒立即可传音。" : label + "校准未通过，请按提示摆正并保持不动后重试；原校准保留。"
             pendingCalibration = nil; calibrationBusy = false
         }
-        if !next.streaming || next.muted || !next.allowed || voiceGate.blocksOutput(switching: switching, updating: updating) {
-            buffer.setSession(nil)
-        } else { buffer.setSession(next.session) }
+        if !audioPrepared || !next.streaming || next.muted || !next.allowed || next.sleep?.phase == "preparing"
+            || voiceGate.blocksOutput(switching: switching, updating: updating) {
+            setAudioSession(nil)
+        } else { setAudioSession(next.session) }
         if let edge = keyUpdate.edge {
             let binding = shortcut(for: ShortcutTrigger(edge.key))
             let reason = blocked ?? (edge.key == .b && next.keyMode != 2 ? "B 键协议尚未协商" : nil)
@@ -915,7 +970,9 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
                 keyDiagnostics.record(source, detail + " · 已丢弃：" + (gestureBlock ?? "事件过期、未协商或上下文已改变"))
             }
         }
-        voiceGate.observe(streaming: next.streaming)
+        if voiceGate.waitingForStandby || voiceGate.pendingStart != nil {
+            voiceGate.observe(streaming: next.streaming)
+        }
         return true
     }
     private func shortcutBlock(_ status: DeviceStatus) -> String? {
@@ -932,8 +989,47 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         return nil
     }
 
+    private func setAudioSession(_ id: String?) {
+        guard buffer.setSession(id) else { return }
+        if id != nil { lastAudioInterruption = nil }
+        audioMeter = AudioMeter()
+        refreshAudio(force: true)
+    }
+    private func refreshAudio(force: Bool = false) {
+        let now = JitterBuffer.uptime
+        guard force || (monitoringAudio && now - lastMeterUpdate >= 0.1),
+              let session = buffer.takeSessionSnapshot(at: now) else { return }
+        lastMeterUpdate = now
+        monitoringAudio = session.active
+        var meter = audioMeter
+        meter.update(session, at: now)
+        let interruption = session.interruption(at: now)
+        let changed = interruption != nil && interruption != lastAudioInterruption
+        if let interruption { lastAudioInterruption = interruption }
+        if meter != audioMeter { audioMeter = meter }
+        guard force || changed || now - lastDiagnostics >= 1 else { return }
+        lastDiagnostics = now
+        let first = session.firstSequence.map(String.init) ?? "—"
+        let delay = session.firstOutputMs.map { String(format: "%.0f ms", $0) } ?? "尚无输出"
+        let peak = session.sessionPeak > 0 ? String(format: "%.1f dBFS", 20 * log10(session.sessionPeak)) : "—"
+        let tail = session.active ? "" : "\n结束时缓存 \(session.queuedAtEnd) 帧（含未播完的帧）"
+        let lastPause = lastAudioInterruption.map { "\n最近停顿 · " + $0 } ?? ""
+        audioDiagnostics = """
+        \(session.active ? "本次传音" : "上次传音") · 接收 \(session.receivedFrames) 帧 · 首帧序号 \(first)
+        确认至首次输出 \(delay) · 输出峰值 \(peak)
+        有效输出 \(session.renderedSamples) 样本 · 缺帧补零 \(session.concealedFrames) 帧
+        启动等待 \(session.initialWait/48) ms · 再次缓冲 \(session.rebufferWait/48) ms
+        最长收帧间隔 \(Int(session.longestArrivalMs.rounded())) ms · 回调间隔最长 \(Int(session.longestCallbackMs.rounded())) ms
+        最长输出空档 \(Int(session.longestGapMs.rounded())) ms · 缓存峰值 \(session.maxQueuedFrames) 帧
+        跳过旧帧 \(session.discardedFrames) 帧 · 回调未获锁 \(session.renderMisses) 次（\(session.missedSamples/48) ms）\(tail)\(lastPause)
+        """
+    }
     private func tick() {
         let now = Date()
+        if voiceGate.startTimedOut(at: ProcessInfo.processInfo.systemUptime) {
+            voiceGate.cancelStart()
+            note = "设备未确认开始传音，请检查连接后重试。"
+        }
         if let pending = pendingCalibration, now > pending.deadline {
             pendingCalibration = nil; calibrationBusy = false
             note = "本次校准没有收到设备确认，请检查连接后重试。"
@@ -948,14 +1044,10 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
                 Task { [weak self] in try? await self?.sendControl(["op": "transport_switch", "epoch": self?.epoch ?? 0, "target": intent.target, "requestId": intent.id]) }
             }
         }
-        if now.timeIntervalSince(lastDiagnostics) >= 1 {
-            let stats = buffer.statistics()
-            audioDiagnostics = "接收 \(stats.receivedFrames) 帧 · 写入音频桥 \(stats.renderedSamples) 样本 · 丢失补零 \(stats.concealedFrames) 帧 · 缓冲等待 \(String(format: "%.0f", Double(stats.waitingSamples)/48)) ms · 峰值 \(String(format: "%.1f", 20 * log10(max(stats.peak, 0.00001)))) dBFS"
-            lastDiagnostics = now
-        }
+        if monitoringAudio { refreshAudio() }
         if now.timeIntervalSince(lastStatus) > 0.4 {
             if keys.isActive { keyDiagnostics.record("保护", "设备状态超过 400 ms 未更新，释放快捷键。") }
-            keys.release(); buffer.setSession(nil)
+            keys.release(); setAudioSession(nil)
         }
         if now.timeIntervalSince(lastStatus) > 2 {
             connectionLost(note: "设备未响应，语音与快捷键已释放。", reason: .statusTimeout)
@@ -973,18 +1065,29 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         }
     }
     func command(_ op: String) async {
-        if op == "stop" { voiceGate.waitForStandby(); keys.release(); buffer.setSession(nil) }
+        if op == "stop" { voiceGate.waitForStandby(); keys.release(); setAudioSession(nil) }
         guard connected, !switching else { return }
+        let attempt = generation, requestedAt = ProcessInfo.processInfo.systemUptime
         do {
             // An immediate click after connection must establish the audio lease
             // before start, even if the first periodic heartbeat has not run yet.
             if op == "start" {
-                guard canStartVoice else { return }
+                guard canStartVoice, voiceGate.requestStart(at: requestedAt) else { return }
                 try await sendControl(["op": "heartbeat", "epoch": epoch, "ack": ack, "keyProtocol": supportsBShortcut ? 2 : 1, "gestureProtocol": supportsDoubleTap ? 1 : 0, "tapProtocol": supportsDoubleTap ? 1 : 0, "gestureAck": gestureStream.acknowledgement, "port": Int(receiver.port), "ready": true])
+                // A stop, reconnect or a new inverted session may have won the race.
+                guard generation == attempt, voiceGate.pendingStart == requestedAt else { return }
+                guard voiceReady else { voiceGate.cancelStart(); return }
             }
             if op == "sound_preview", !canPreviewSpeaker { return }
             try await sendControl(["op": op, "epoch": epoch])
-        } catch { note = error.localizedDescription }
+        } catch {
+            guard generation == attempt else { return }
+            if op == "start" {
+                guard voiceGate.pendingStart == requestedAt else { return }
+                voiceGate.cancelStart()
+            }
+            note = error.localizedDescription
+        }
     }
     func calibrate(_ op: String) async {
         guard connected, !updating, !calibrationBusy else { return }
@@ -1023,7 +1126,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         if settings["localSound"] != nil, !canToggleAmbientSound { return }
         if settings["soundVolume"] != nil, !canAdjustSpeakerVolume { return }
         if settings["soundMuted"] as? Bool == true { cancelSoundVolumeUpdate() }
-        if settings["muted"] as? Bool == true || settings["allowed"] as? Bool == false { voiceGate.waitForStandby(); keys.release(); buffer.setSession(nil) }
+        if settings["muted"] as? Bool == true || settings["allowed"] as? Bool == false { voiceGate.waitForStandby(); keys.release(); setAudioSession(nil) }
         do { _ = try await json("api/settings", body: settings) } catch { note = error.localizedDescription }
     }
     func tapRequest(_ body: [String: Any]? = nil) async throws -> [String: Any] {
@@ -1033,12 +1136,18 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         guard generation == connectionID, connected else { throw ClientError.message("连接已变化，请重新读取敲击设置。") }
         return value
     }
-    private func prepareAudioInBackground(attempt: UUID) {
-        guard !audioPreparation.busy else { return }
+    private func prepareAudioInBackground(attempt: UUID, allowRateChange: Bool = false) {
+        guard !audioPrepared, !audioPreparation.busy else { return }
+        preparingAudio = true
         let bridge = bridge, useBLE = activeBLE
+        var initial: BlackHoleStatus?
         connectionDiagnostics.mark(.audioStarted, attempt: attempt)
-        audioPreparation.start(prepare: { try await bridge.start() }, ready: { [weak self] in
+        audioPreparation.start(prepare: {
+            initial = try await bridge.start(allowRateChange: allowRateChange)
+        }, ready: { [weak self] in
             guard let self, self.generation == attempt else { return }
+            self.preparingAudio = false
+            self.blackHole = initial
             do {
                 if !useBLE {
                     try self.receiver.start(buffer: self.buffer) { [weak self] in
@@ -1047,16 +1156,58 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
                 }
             } catch { bridge.stop(); self.audioPrepared = false; self.note = error.localizedDescription; return }
             self.audioPrepared = true
+            bridge.observeOutput { [weak self] state in
+                guard let self, self.generation == attempt, self.audioPrepared else { return }
+                if self.blackHole != state { self.blackHole = state }
+                if state.needsPreparation {
+                    self.volumeTask?.cancel()
+                    self.audioPrepared = false
+                    self.keys.release()
+                    self.setAudioSession(nil)
+                    self.bleAudio.reset()
+                    self.bridge.stop()
+                    self.lastHeartbeat = .distantPast
+                }
+            }
             self.connectionDiagnostics.mark(.audioReady, attempt: attempt)
             self.lastHeartbeat = .distantPast
             if self.connected, !self.switching, !self.updating,
-               self.note == "控制已连接，正在准备音频…" { self.note = "已连接，语音待命。" }
+               allowRateChange || self.note == "控制已连接，正在准备音频…" { self.note = "设备已连接。" }
         }, failed: { [weak self] error in
             guard let self, self.generation == attempt else { return }
+            self.preparingAudio = false
+            self.blackHole = (error as? BlackHoleSetting.Failure)?.status
             bridge.stop(); self.audioPrepared = false; self.note = error.localizedDescription
         })
     }
-    func prepareAudio() { prepareAudioInBackground(attempt: generation) }
+    func prepareAudio() {
+        guard connected, !switching, !updating else { return }
+        prepareAudioInBackground(attempt: generation, allowRateChange: true)
+    }
+    func restoreStandardVolume() {
+        guard canRestoreStandardVolume else { return }
+        let attempt = generation
+        restoringVolume = true
+        volumeTask = Task {
+            defer { if generation == attempt { restoringVolume = false; volumeTask = nil } }
+            do {
+                let state = try await bridge.restoreStandardVolume()
+                guard generation == attempt, audioPrepared, !Task.isCancelled else { return }
+                blackHole = state
+                note = "BlackHole 共享音量已恢复至 0 dB（100%）。"
+            } catch {
+                guard generation == attempt, !Task.isCancelled else { return }
+                if let failure = error as? BlackHoleSetting.Failure { blackHole = failure.status }
+                note = error.localizedDescription
+            }
+        }
+    }
+    func otherAudioWriterCount() async -> Int? {
+        let attempt = generation
+        guard connected, audioPrepared else { return nil }
+        let count = await bridge.otherWriterCount()
+        return generation == attempt && audioPrepared ? count : nil
+    }
     func selectSystemInput() {
         let attempt = generation
         Task {
@@ -1152,7 +1303,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         UserDefaults.standard.set(PhoneUpgradeSession.Phase.unconfirmed.rawValue, forKey: "phoneUpgradePhase")
         updating = true; recovery.suspend(.update); recovery.suspend(.maintenance)
         reconnectTask?.cancel(); reconnectTask = nil; reconnecting = false
-        keys.release(); buffer.setSession(nil); bleAudio.reset()
+        keys.release(); setAudioSession(nil); bleAudio.reset()
         defer { updating = false; recovery.resume(.update); scheduleRecovery() }
         await command("stop")
         note = "正在请求设备进入手机升级，连接将暂时断开…"
@@ -1210,7 +1361,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
             let image = try FirmwareImage(data: Data(contentsOf: url))
             await command("stop"); updating = true; recovery.suspend(.update)
             reconnectTask?.cancel(); reconnectTask = nil; reconnecting = false
-            keys.release(); buffer.setSession(nil); updateProgress = 0
+            keys.release(); setAudioSession(nil); updateProgress = 0
             defer { updating = false; recovery.resume(.update); scheduleRecovery() }
             let begin = try await json("ota/begin", body: ["ver": image.version, "size": image.data.count, "sha256": image.sha256])
             guard let token = begin["token"] as? String else { throw ClientError.message("OTA 会话创建失败") }
@@ -1233,7 +1384,7 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
                   (try? JSONSerialization.jsonObject(with: data) as? [String: Bool])?["ok"] == true else { throw ClientError.message("固件写入或校验失败；原固件仍保留。") }
             updateProgress = 1
             connectionLost(note: "固件写入并校验成功，设备重启后将自动恢复连接；新固件稳定运行 60 秒后才通过启动健康确认。")
-        } catch { keys.release(); buffer.setSession(nil); note = error.localizedDescription }
+        } catch { keys.release(); setAudioSession(nil); note = error.localizedDescription }
     }
     func disconnect(note message: String = "已断开") {
         clearPhoneUpgradePause()
@@ -1444,7 +1595,8 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
     }
     private func teardown(note message: String) {
         connectionDiagnostics.mark(.cancelled, attempt: generation)
-        audioPreparation.cancel()
+        audioPreparation.cancel(); preparingAudio = false
+        volumeTask?.cancel(); volumeTask = nil; restoringVolume = false
         sleepAckInFlight = false
         pairingSession = nil; pairingError = ""; pin = ""; connectionProgress.reset()
         let authorization = pairingContinuation; pairingContinuation = nil
@@ -1459,7 +1611,8 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         connectionTask?.cancel(); connectionTask = nil; connecting = false
         timer?.invalidate(); timer = nil; reader?.cancel(); reader = nil
         websocket?.cancel(with: .goingAway, reason: nil); websocket = nil
-        keys.release(); buffer.setSession(nil); bleAudio.reset(); receiver.stop(); bridge.stop(); connected = false; audioPrepared = false
+        keys.release(); setAudioSession(nil); bleAudio.reset(); receiver.stop(); bridge.stop(); connected = false; audioPrepared = false
+        blackHole = nil; lastAudioInterruption = nil; audioDiagnostics = "尚未开始传音"
         activeBLE = false; discovery.ble.close(); commitInFlight = false
         status = nil; supportsPhoneUpgrade = false; sendingHeartbeat = false; voiceGate.reset()
         if !message.isEmpty { note = message }

@@ -28,6 +28,22 @@ final class AudioTests: XCTestCase {
         XCTAssertEqual(render(buffer).first!, 0.125, accuracy: 0.00001)
         XCTAssertEqual(render(buffer).first!, 0.25, accuracy: 0.001)
     }
+    func testUDPOutputMeterSurvivesRepeatedStatusAndIgnoresInvalidPackets() throws {
+        let buffer = JitterBuffer()
+        buffer.setSession(session, at: 0)
+        buffer.accept(Data(packet(0).dropLast()))
+        for seq: UInt32 in 1...4 { buffer.accept(packet(seq, value: -16384)) }
+        buffer.accept(packet(2, value: 32767))
+        XCTAssertFalse(buffer.setSession(session, at: 0.04))
+        var samples = [Float](repeating: 0, count: 480)
+        buffer.render(into: &samples, count: samples.count, at: 0.05)
+        let snapshot = try XCTUnwrap(buffer.takeSessionSnapshot(at: 0.06))
+        XCTAssertEqual(snapshot.firstSequence, 1)
+        XCTAssertEqual(snapshot.firstOutputMs, 50)
+        XCTAssertEqual(snapshot.receivedFrames, 4)
+        XCTAssertEqual(snapshot.peak, 0.5)
+        XCTAssertEqual(snapshot.renderedSamples, 480)
+    }
     func testLossProducesSilenceAndRecoversAfterLongGap() {
         let buffer = JitterBuffer(); buffer.setSession(session)
         for seq: UInt32 in [0,1,3,4] { buffer.accept(packet(seq)) }

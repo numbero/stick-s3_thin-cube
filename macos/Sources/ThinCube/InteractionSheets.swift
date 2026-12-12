@@ -17,15 +17,32 @@ struct KeyboardDiagnosticsSheet: View {
 
 struct AudioDiagnosticsSheet: View {
     @ObservedObject var model: DeviceModel
+    @State private var otherWriters: Int?
     @Environment(\.dismiss) private var dismiss
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 12) {
             HelpSectionHeader("音频诊断", helpTitle: "音频诊断帮助") {
-                HelpParagraph("统计", "显示当前连接接收的音频帧、输出样本、丢失补零、缓冲等待和输入峰值。")
+                HelpParagraph("首帧", "从 Mac 确认本次传音到音频桥首次输出有效样本计时。首帧序号表示最先收到的有效帧，可能受乱序影响。")
+                HelpParagraph("输出空档", "首次输出后缺少有效样本的最长时段，包含缓冲耗尽后重新等待的时间。正常说话停顿仍有音频帧。")
+                HelpParagraph("收帧与回调", "收帧间隔反映 Mac 接纳有效音频帧的节奏，回调间隔反映系统请求输出的节奏。两个最大值可能发生在不同时刻。")
+                HelpParagraph("跳过旧帧", "每帧约 10 ms。大量音频积压时优先恢复实时输出，被跳过的声音无法补播。")
+                HelpParagraph("结束时缓存", "停止时尚未播完的帧数，可能包含安静的片段。静音和停止会立即丢弃这些帧。")
                 HelpParagraph("查看诊断", "只查看运行统计，不会开始传音或录音。")
             }.font(.title2.bold())
             LabeledContent("设备", value: model.connected ? model.name : "未连接")
             if model.connected { LabeledContent("连接方式", value: model.transportLabel) }
+            if let output = model.blackHole {
+                LabeledContent("输出状态", value: model.audioState.rawValue)
+                if let db = output.decibels, db.isFinite {
+                    LabeledContent("BlackHole 音量", value: String(format: "%.1f dB", db))
+                }
+                if let warning = output.warning { Text(warning).font(.callout).foregroundStyle(.orange) }
+                if model.audioPrepared, let otherWriters, otherWriters > 0 {
+                    Label("另有 \(otherWriters) 个进程使用 BlackHole 输出，可能混入其他声音。请检查这些应用的播放设备。",
+                          systemImage: "speaker.wave.2")
+                        .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Text(model.audioDiagnostics).font(.system(.callout, design: .monospaced))
                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(14)
@@ -38,7 +55,17 @@ struct AudioDiagnosticsSheet: View {
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.padding(24).frame(width: 500)
+        }.padding(24).frame(width: 520)
+        .task(id: model.audioPrepared) {
+            otherWriters = nil
+            guard model.audioPrepared, #available(macOS 14.2, *) else { return }
+            while !Task.isCancelled {
+                let count = await model.otherAudioWriterCount()
+                guard !Task.isCancelled else { return }
+                otherWriters = count
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+            }
+        }
     }
 }
 
