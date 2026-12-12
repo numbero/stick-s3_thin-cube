@@ -1,6 +1,9 @@
 #include "power_status.h"
 #include "battery_gauge.h"
 #include "battery_display.h"
+#ifdef THINCUBE_EXPERIMENTAL_CHARGE_LIMIT
+#include "charge_limit.h"
+#endif
 #include "ota.h"
 #include "idle_power.h"
 #include "battery_calibration.h"
@@ -20,6 +23,11 @@ namespace {
 BatteryGauge gauge;
 BatteryDisplay batteryDisplay;
 ChargeIndicator charge;
+#ifdef THINCUBE_EXPERIMENTAL_CHARGE_LIMIT
+ChargeLimit chargeLimit;
+int chargeEnabled=-1;
+ChargeLimit::Input chargeInput=ChargeLimit::Input::Unknown;
+#endif
 BatteryCalibration calibration;
 // Physical calibration was explicitly cancelled. Keep its tools dormant;
 // authenticated arm requests cannot start a discharge in this release.
@@ -39,8 +47,36 @@ bool readInputPower(){
   vbusMv=vinOK?int(vin[0]|(uint16_t(vin[1])<<8)):-1;
   batteryOnly=idleBatteryOnly(sourceOK&&vinOK,source,vinOK?uint16_t(vbusMv):0);
   inputSource=idlePowerSource(sourceOK&&vinOK,source,vinOK?uint16_t(vbusMv):0);
+#ifdef THINCUBE_EXPERIMENTAL_CHARGE_LIMIT
+  // Require confirmed 5VIN and a healthy rail before pausing the charger.
+  // The battery bit can remain set alongside 5VIN on StickS3.
+  chargeInput=ChargeLimit::Input::Unknown;
+  if(batteryOnly)chargeInput=ChargeLimit::Input::Battery;
+  if(sourceOK&&(source&m5::M5PM1_Class::vin)&&vbusMv>=4500)chargeInput=ChargeLimit::Input::Cable;
+#endif
   return batteryOnly;
 }
+
+#ifdef THINCUBE_EXPERIMENTAL_CHARGE_LIMIT
+int readChargeEnable(){
+  bool enabled=false;
+  return M5.Power.M5pm1.getBatteryCharge(&enabled)?int(enabled):-1;
+}
+
+void updateChargeLimit(uint32_t ms){
+  chargeEnabled=readChargeEnable();
+  const auto action=chargeLimit.update(ms,chargeInput,gauge.rawMillivolts(),gauge.medianMillivolts(),chargeEnabled);
+  if(action==ChargeLimit::Action::None)return;
+
+  const bool enable=action==ChargeLimit::Action::Enable;
+  const bool written=M5.Power.M5pm1.setBatteryCharge(enable);
+  chargeEnabled=readChargeEnable();
+  if(written&&chargeEnabled==int(enable)){
+    Serial.printf("[charge-limit] %s raw_mv %d median_mv %d vin_mv %d\n",
+                  enable?"enabled":"paused",gauge.rawMillivolts(),gauge.medianMillivolts(),vbusMv);
+  }
+}
+#endif
 }
 
 void powerTick(uint32_t ms){
@@ -59,6 +95,9 @@ void powerTick(uint32_t ms){
   curveModel=selected.model;
   gauge.sample(ms, voltageOK ? int(mv) : -1,inputSource);
   batteryDisplay.sample(ms,inputSource,gauge);
+#ifdef THINCUBE_EXPERIMENTAL_CHARGE_LIMIT
+  updateChargeLimit(ms);
+#endif
   // StickS3 PM1 GPIO0 is active-low CHG_STAT. Unlike isCharging(), this API
   // reports I2C failure, so a read failure cannot masquerade as charging.
   uint8_t gpio = 0;
@@ -76,6 +115,15 @@ int powerDisplayLevel(uint32_t ms,bool& approximate){
   return batteryDisplay.level(ms,gauge);
 }
 bool powerCharging(){return powerInputSource(millis())==1 && charge.charging;}
+#ifdef THINCUBE_EXPERIMENTAL_CHARGE_LIMIT
+bool powerChargeHeld(uint32_t ms){
+  return powerInputSource(ms)==1&&chargeInput==ChargeLimit::Input::Cable&&chargeEnabled==0&&!chargeLimit.full();
+}
+bool powerChargeFull(uint32_t ms){
+  return powerInputSource(ms)==1&&chargeLimit.requestFull(chargeInput);
+}
+void powerChargeUseLimit(){chargeLimit.cancelFull();}
+#endif
 bool powerBatteryLow(uint32_t ms){return gauge.low(ms);}
 uint32_t powerSampleAt(){return sampleAt;}
 bool powerFormatJSON(char* out,size_t capacity,uint32_t ms){
@@ -109,6 +157,9 @@ void powerReport(uint32_t ms){
                 raw < 0 ? -1 : BatteryGauge::voltageLevel(raw), batteryDisplay.level(ms,gauge),
                 gauge.otaLevel(ms), vbusMv, powerCharging(),powerAutoOffAllowed(ms),powerInputSource(ms),gauge.low(ms),unsigned(sampleAt),unsigned(failures),
                 batteryDisplay.approximate(ms));
+#ifdef THINCUBE_EXPERIMENTAL_CHARGE_LIMIT
+  Serial.printf("[charge-limit] chg_en %d charge_hold %d charge_full %d\n",chargeEnabled,powerChargeHeld(ms),chargeLimit.full());
+#endif
 }
 
 bool powerCalibrationArm(){

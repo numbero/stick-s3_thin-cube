@@ -6,6 +6,11 @@ void powerTick(uint32_t ms);
 int powerBatteryLevel(uint32_t ms);
 int powerDisplayLevel(uint32_t ms,bool& approximate);
 bool powerCharging();
+#ifdef THINCUBE_EXPERIMENTAL_CHARGE_LIMIT
+bool powerChargeHeld(uint32_t ms);
+bool powerChargeFull(uint32_t ms);
+void powerChargeUseLimit();
+#endif
 bool powerBatteryLow(uint32_t ms);
 uint32_t powerSampleAt();
 bool powerFormatJSON(char* out,size_t capacity,uint32_t ms);

@@ -191,6 +191,9 @@ uint32_t lastBlink = 0;
 // UI only consumes the shared filtered estimate; I2C sampling lives in powerTick.
 bool s_chgShown = false;
 bool s_approximate = false;
+#ifdef THINCUBE_EXPERIMENTAL_CHARGE_LIMIT
+bool s_chargeHeld = false;
+#endif
 int s_lvlShown = -1;
 
 void setFontNow(){
@@ -304,12 +307,20 @@ void drawBattery(int x, int y){
     canvas.drawString(label, tx, ty);
     canvas.clearClipRect();
   }
+  setFontNow();
+#ifdef THINCUBE_EXPERIMENTAL_CHARGE_LIMIT
+  if(s_chargeHeld){
+    const int bx = x + 40, by = y + 3;
+    canvas.fillRect(bx, by, 2, 9, C::ink);
+    canvas.fillRect(bx + 4, by, 2, 9, C::ink);
+    return;
+  }
+#endif
   if(s_chgShown){
     const int bx = x + 40, by = y + 3;
     canvas.fillTriangle(bx + 3, by, bx, by + 5, bx + 3, by + 5, C::ok);
     canvas.fillTriangle(bx + 2, by + 4, bx + 5, by + 4, bx + 2, by + 9, C::ok);
   }
-  setFontNow();
 }
 void pixelText(const char* s,int x,int y,uint16_t color,int size=1){
   canvas.setFont(&fonts::Font0);canvas.setTextSize(size);canvas.setTextWrap(false,false);
@@ -416,6 +427,13 @@ void uiUsbDebug(){
     command[length]=0;length=0;
     if(imuDiagnosticCommand(command))continue;
     if(!strcmp(command,"power")){powerReportConfig();powerReport(millis());continue;}
+#ifdef THINCUBE_EXPERIMENTAL_CHARGE_LIMIT
+    if(!strcmp(command,"power full")){
+      Serial.println(powerChargeFull(millis())?"[charge-limit] full for this cable session":"[charge-limit] connect USB power first");
+      continue;
+    }
+    if(!strcmp(command,"power limit")){powerChargeUseLimit();Serial.println("[charge-limit] using limit");continue;}
+#endif
     if(!strcmp(command,"light")||!strcmp(command,"light play")){lightDemoRequest=!strcmp(command,"light")?1:2;continue;}
     if(!strcmp(command,"light stop")){light.cancel();words.hide();lightDemoRequest=0;Serial.println("[light] stopped");continue;}
     if(!strncmp(command,"words ",6)){
@@ -615,6 +633,9 @@ void uiTick(uint32_t ms){
   if(deviceStreaming())s_debug=false;
   s_lvlShown = powerDisplayLevel(ms,s_approximate);
   s_chgShown = powerCharging();
+#ifdef THINCUBE_EXPERIMENTAL_CHARGE_LIMIT
+  s_chargeHeld = powerChargeHeld(ms);
+#endif
   // Keep sensor acquisition and diagnostics alive while setup/OTA own the UI.
   const MotionEv ev = motionPoll(ms);
   const uint8_t gameRotation=deviceDisplayRotation();
@@ -1486,11 +1507,14 @@ void uiDraw(uint32_t ms){
   const bool bluetooth=transportMode()==TransportMode::BLE;
   const bool linked=bluetooth?bleConnected():otaConnected();
   const bool joining=bluetooth?bleConnecting():WiFi.status()==WL_IDLE_STATUS;
-  const uint32_t flags=unsigned(s_chgShown)|(unsigned(powerBatteryLow(ms))<<1)|(unsigned(bluetooth)<<2)|
+  uint32_t flags=unsigned(s_chgShown)|(unsigned(powerBatteryLow(ms))<<1)|(unsigned(bluetooth)<<2)|
     (unsigned(linked)<<3)|(unsigned(joining)<<4)|(unsigned(voice.muted)<<5)|(unsigned(voice.streaming)<<6)|
     (unsigned(voice.allowed)<<7)|(unsigned(voice.connected)<<8)|(unsigned(voice.audioReady)<<9)|
     (unsigned(voice.captureReady)<<10)|(unsigned(voice.calibrated)<<11)|(unsigned(voice.sleeping)<<12)|
     (unsigned(voice.captureDemand)<<13)|(unsigned(s_approximate)<<14);
+#ifdef THINCUBE_EXPERIMENTAL_CHARGE_LIMIT
+  flags|=unsigned(s_chargeHeld)<<15;
+#endif
   // Landscape backgrounds, games, stories, entry/wake transitions and all
   // operation pages retain their animation cadence. Only a settled static
   // portrait sleep frame can be cached; every visible input is part of its key.
