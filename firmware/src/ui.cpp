@@ -190,6 +190,7 @@ uint32_t lastBlink = 0;
 
 // UI only consumes the shared filtered estimate; I2C sampling lives in powerTick.
 bool s_chgShown = false;
+bool s_approximate = false;
 int s_lvlShown = -1;
 
 void setFontNow(){
@@ -283,10 +284,10 @@ void drawBattery(int x, int y){
   canvas.fillRect(x + bodyW + 1, y + 4, 2, 6, C::ink);
   if(fillW)canvas.fillRect(x + inset, y + inset, fillW, BATTERY_H - inset * 2, color);
 
-  // Font0 的 6×8 固定字格可容纳 100%，不依赖主字体的字宽标定。
+  // Font0 的 6×8 固定字格可容纳 ~100%。
   char label[6];
   if(low)snprintf(label,sizeof(label),"LOW");
-  else if(known)snprintf(label, sizeof(label), "%d%%", level);
+  else if(known)snprintf(label, sizeof(label), "%s%d%%", s_approximate?"~":"",level);
   else snprintf(label, sizeof(label), "--%%");
   const int tx = x + (bodyW - int(strlen(label)) * 6) / 2;
   const int ty = y + (BATTERY_H - 8) / 2;
@@ -612,7 +613,7 @@ void uiWakeForVoice(){ if(bootNoticeActive())return;faceDownRest.overrideWake();
 
 void uiTick(uint32_t ms){
   if(deviceStreaming())s_debug=false;
-  s_lvlShown = powerBatteryLevel(ms);
+  s_lvlShown = powerDisplayLevel(ms,s_approximate);
   s_chgShown = powerCharging();
   // Keep sensor acquisition and diagnostics alive while setup/OTA own the UI.
   const MotionEv ev = motionPoll(ms);
@@ -951,6 +952,7 @@ void uiWordsTick(uint32_t ms){
     words.talking()?"say":"think",ClawdWords::name(words.event()),words.text().line[0],words.text().line[1]);
 }
 void uiPowerTick(uint32_t ms,bool bootVerified){
+  idlePower.observeSource(ms,powerInputSource(ms));
   if(bootNoticeActive()){
     // Keep the health prerequisites alive; parking the codec here would prevent
     // deviceBootHealthy() from ever passing. No sensor or audio teardown.
@@ -1488,7 +1490,7 @@ void uiDraw(uint32_t ms){
     (unsigned(linked)<<3)|(unsigned(joining)<<4)|(unsigned(voice.muted)<<5)|(unsigned(voice.streaming)<<6)|
     (unsigned(voice.allowed)<<7)|(unsigned(voice.connected)<<8)|(unsigned(voice.audioReady)<<9)|
     (unsigned(voice.captureReady)<<10)|(unsigned(voice.calibrated)<<11)|(unsigned(voice.sleeping)<<12)|
-    (unsigned(voice.captureDemand)<<13);
+    (unsigned(voice.captureDemand)<<13)|(unsigned(s_approximate)<<14);
   // Landscape backgrounds, games, stories, entry/wake transitions and all
   // operation pages retain their animation cadence. Only a settled static
   // portrait sleep frame can be cached; every visible input is part of its key.

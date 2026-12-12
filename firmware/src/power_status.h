@@ -4,6 +4,7 @@
 
 void powerTick(uint32_t ms);
 int powerBatteryLevel(uint32_t ms);
+int powerDisplayLevel(uint32_t ms,bool& approximate);
 bool powerCharging();
 bool powerBatteryLow(uint32_t ms);
 uint32_t powerSampleAt();

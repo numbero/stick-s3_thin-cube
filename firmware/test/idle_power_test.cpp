@@ -9,6 +9,21 @@
 using Action=IdlePowerPolicy::Action;
 int main(){
   {
+    // Unplugging starts a fresh battery window without waking a blank screen.
+    IdlePowerPolicy p;p.observeSource(0,1);
+    const uint32_t unplug=21*60*1000;
+    p.observeSource(unplug-1000,-1);
+    assert(p.update(unplug-1000,false,true,false)==Action::None);
+    p.observeSource(unplug,0);
+    assert(p.update(unplug,false,true,true)==Action::None && p.elapsed(unplug)==0);
+    p.observeSource(unplug+1000,-1);
+    p.observeSource(unplug+2000,0);
+    assert(!p.deepSleepDue(p.elapsed(unplug+599999)));
+    assert(p.deepSleepDue(p.elapsed(unplug+600000)));
+    assert(p.update(unplug+1199999,false,true,true)==Action::None);
+    assert(p.update(unplug+1200000,false,true,true)==Action::PowerOff);
+  }
+  {
     // One automatic policy: all three stages share one activity clock.
     IdlePowerPolicy p;p.activity(100);
     assert(p.update(300099,false,false,true)==Action::None);

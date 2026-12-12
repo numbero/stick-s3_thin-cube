@@ -1,5 +1,6 @@
 #include "power_status.h"
 #include "battery_gauge.h"
+#include "battery_display.h"
 #include "ota.h"
 #include "idle_power.h"
 #include "battery_calibration.h"
@@ -17,15 +18,16 @@
 
 namespace {
 BatteryGauge gauge;
+BatteryDisplay batteryDisplay;
+ChargeIndicator charge;
 BatteryCalibration calibration;
 // Physical calibration was explicitly cancelled. Keep its tools dormant;
 // authenticated arm requests cannot start a discharge in this release.
 constexpr bool CalibrationAllowed=false;
 std::atomic<bool> calibrationOwns{false};
 const char* curveModel="linear";
-bool sampled = false, charging = false, chargeCandidate = false;
-uint32_t sampleAt = 0, chargeSince = 0, chargeAt = 0, failures = 0, bootId = 0;
-bool chargeRead = false, configRead = false;
+bool sampled = false, configRead = false;
+uint32_t sampleAt = 0, failures = 0, bootId = 0;
 int vbusMv = -1,inputSource=-1, cutoffMv=-1;
 bool batteryOnly=false;
 bool readInputPower(){
@@ -56,34 +58,34 @@ void powerTick(uint32_t ms){
   gauge.setOtaCurve(selected.otaCurve);
   curveModel=selected.model;
   gauge.sample(ms, voltageOK ? int(mv) : -1,inputSource);
+  batteryDisplay.sample(ms,inputSource,gauge);
   // StickS3 PM1 GPIO0 is active-low CHG_STAT. Unlike isCharging(), this API
   // reports I2C failure, so a read failure cannot masquerade as charging.
   uint8_t gpio = 0;
-  if(M5.Power.M5pm1.getGPIOInputBits(&gpio)){
-    chargeRead=true;chargeAt=ms;
-    const bool raw = (gpio & 1) == 0;
-    if(raw != chargeCandidate){chargeCandidate = raw;chargeSince = ms;}
-    else if(uint32_t(ms - chargeSince) >= 2000)charging = raw;
-  } else {
-    chargeSince = ms;
-  }
+  const bool gpioOK=M5.Power.M5pm1.getGPIOInputBits(&gpio);
+  charge.sample(ms,inputSource,gpioOK,(gpio & 1)==0);
   calibration.update(ms,voltageOK?int(mv):-1,gauge.medianMillivolts(),inputSource,
-    chargeRead&&uint32_t(ms-chargeAt)<BatteryGauge::StaleMs,charging,deviceControlConnected(ms));
+    charge.known,charge.charging,deviceControlConnected(ms));
   calibrationOwns=calibration.ownsUI();
   otaSetPower(gauge.otaLevel(ms),inputSource);
 }
 
 int powerBatteryLevel(uint32_t ms){return gauge.level(ms);}
-bool powerCharging(){return chargeRead&&uint32_t(millis()-chargeAt)<BatteryGauge::StaleMs&&charging;}
+int powerDisplayLevel(uint32_t ms,bool& approximate){
+  approximate=batteryDisplay.approximate(ms);
+  return batteryDisplay.level(ms,gauge);
+}
+bool powerCharging(){return powerInputSource(millis())==1 && charge.charging;}
 bool powerBatteryLow(uint32_t ms){return gauge.low(ms);}
 uint32_t powerSampleAt(){return sampleAt;}
 bool powerFormatJSON(char* out,size_t capacity,uint32_t ms){
-  const bool chargeKnown=chargeRead&&uint32_t(ms-chargeAt)<BatteryGauge::StaleMs;
+  const int source=powerInputSource(ms);
+  const bool chargeKnown=source>=0 && charge.known;
   const int size=snprintf(out,capacity,
     "{\"boot\":%u,\"ms\":%u,\"rawMv\":%d,\"medianMv\":%d,\"filteredMv\":%d,\"percent\":%d,\"otaPercent\":%d,\"source\":%d,\"vinMv\":%d,\"charging\":%s,\"chargeKnown\":%s,\"low\":%s,\"cutoffMv\":%d,\"failures\":%u,\"chip\":\"%012llx\",\"model\":\"%s\",\"actualBrightness\":%u,\"idleMs\":%u,\"cpuMHz\":%u,\"bleInterval\":%u,\"onlineSaving\":%s,\"cal\":{\"run\":%u,\"state\":%d,\"elapsed\":%u,\"phase\":%d,\"phaseMs\":%u,\"stableMs\":%u,\"reason\":%d}}",
     unsigned(bootId),unsigned(sampleAt),gauge.rawMillivolts(),gauge.medianMillivolts(),gauge.filteredMillivolts(),
-    gauge.level(ms),gauge.otaLevel(ms),powerInputSource(ms),vbusMv,
-    chargeKnown&&charging?"true":"false",chargeKnown?"true":"false",gauge.low(ms)?"true":"false",cutoffMv,unsigned(failures),
+    gauge.level(ms),gauge.otaLevel(ms),source,vbusMv,
+    source==1&&charge.charging?"true":"false",chargeKnown?"true":"false",gauge.low(ms)?"true":"false",cutoffMv,unsigned(failures),
     (unsigned long long)ESP.getEfuseMac(),curveModel,unsigned(uiActualBrightness()),unsigned(uiIdleAgeMs(ms)),
     unsigned(getCpuFrequencyMhz()),unsigned(bleConnectionInterval()),powerSaveReduced()?"true":"false",
     unsigned(calibration.id()),int(calibration.state()),unsigned(calibration.elapsed(ms)),calibration.phase(ms),
@@ -102,10 +104,11 @@ bool powerAutoOffAllowed(uint32_t ms){return sampled&&uint32_t(ms-sampleAt)<=200
 bool powerConfirmAutoOff(){return readInputPower();}
 void powerReport(uint32_t ms){
   const int raw = gauge.rawMillivolts();
-  Serial.printf("[power] raw_mv %d median_mv %d filtered_mv %d raw_pct %d shown_pct %d ota_pct %d vbus_mv %d chg %d auto_off %d source %d low %d sample_ms %u failures %u\n",
+  Serial.printf("[power] raw_mv %d median_mv %d filtered_mv %d raw_pct %d shown_pct %d ota_pct %d vbus_mv %d chg %d auto_off %d source %d low %d sample_ms %u failures %u approx %d\n",
                 raw, gauge.medianMillivolts(), gauge.filteredMillivolts(),
-                raw < 0 ? -1 : BatteryGauge::voltageLevel(raw), gauge.level(ms),
-                gauge.otaLevel(ms), vbusMv, powerCharging(),powerAutoOffAllowed(ms),powerInputSource(ms),gauge.low(ms),unsigned(sampleAt),unsigned(failures));
+                raw < 0 ? -1 : BatteryGauge::voltageLevel(raw), batteryDisplay.level(ms,gauge),
+                gauge.otaLevel(ms), vbusMv, powerCharging(),powerAutoOffAllowed(ms),powerInputSource(ms),gauge.low(ms),unsigned(sampleAt),unsigned(failures),
+                batteryDisplay.approximate(ms));
 }
 
 bool powerCalibrationArm(){

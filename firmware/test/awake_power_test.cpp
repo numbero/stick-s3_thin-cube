@@ -38,7 +38,7 @@ int main(){
     assert(g.draw(1499,0,true,s));assert(g.draw(1500,0,true,s));
     for(unsigned now=1501;now<60000;now+=33)assert(!g.draw(now,0,true,s));
     s.battery=69;assert(g.draw(60000,0,true,s));assert(!g.draw(60001,0,true,s));
-    for(unsigned bit=0;bit<14;bit++){
+    for(unsigned bit=0;bit<15;bit++){
       s.flags^=1u<<bit;assert(g.draw(60002+bit,0,true,s));assert(!g.draw(60002+bit,0,true,s));
     }
     s.rotation=2;assert(g.draw(60100,0,true,s));assert(!g.draw(60101,0,true,s));

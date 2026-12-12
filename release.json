@@ -1,6 +1,6 @@
 {
-  "version": "0.4.82",
-  "firmware": "v0.4.81",
+  "version": "0.4.83",
+  "firmware": "v0.4.82",
   "macos": "0.4.43",
   "macos_build": 64,
   "protocol": 1
