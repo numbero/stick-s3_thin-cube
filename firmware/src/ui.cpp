@@ -1658,7 +1658,7 @@ void uiDraw(uint32_t ms){
       canvas.fillSprite(C::screen);
       DeskClock::Reading time;
       if(DeskClock::wall().read(esp_timer_get_time()/1000,time)){
-        clockPet.tick(ms,time,esp_random());
+        clockPet.tick(ms,time,esp_random(),powerInputSource(ms),s_approximate?-1:s_lvlShown);
         DeskClock::render(canvas,[](const char* s,int x,int y,uint16_t color){pixelText(s,x,y,color);},
           {C::screen,C::ink,C::glow,C::dim,C::dim2,C::body,C::eye,C::err,
            rgb565(255,180,15),rgb565(255,227,168),rgb565(191,139,59)},time,clockPet,ms);

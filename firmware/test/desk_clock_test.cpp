@@ -84,12 +84,12 @@ int main(){
     for(unsigned t=2;t<1421;t+=20){
       m.tick(t,r,t);draw(t);assert(caption==first);
     }
-    draw(1421);assert(caption=="back online!");
+    draw(1421);assert(caption==m.wakeLine);
     m.button(1500,'Q',0);draw(1500);
     m.button(1600,'Q',0);m.tick(2600,r,0);
     r.minute=59;r.second=58100;m.tick(3700,r,i);
     assert(m.act==Act::Hour);
-    r.minute=0;r.second=480;m.tick(4700,r,i);draw(4700);
+    r.minute=0;r.second=1150;m.tick(4700,r,i);draw(4700);
     assert(caption!=first&&caption==m.napLine);
   }
   assert((seen==std::set<std::string>{"just a nap...","five more mins...","recharging...",

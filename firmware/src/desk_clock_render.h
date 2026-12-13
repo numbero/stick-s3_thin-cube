@@ -26,8 +26,8 @@ void render(Canvas& c,Text text,Palette p,const Reading& r,const Motion& m,uint3
   const int x=lroundf(m.x);
   const bool caught=m.act==Act::Caught,peek=caught||m.act==Act::Peek;
   const int z=caught?int(age)+2000:peek?int(age):0;
-  const bool nap=m.quiet||(m.act==Act::Nap&&age<1420)||(hour&&phase>=480);
-  const bool wave=m.act==Act::Wave||(event&&!hour&&phase>=480);
+  const bool nap=m.quiet||(m.act==Act::Nap&&age<1420)||(hour&&phase>=1150);
+  const bool wave=m.act==Act::Wave||(event&&!nap&&phase>=480);
   const bool jump=(m.act==Act::Jump&&age<840)||(event&&phase>=-420&&phase<480)||(m.act==Act::Nap&&!nap);
   const bool walk=!nap&&!wave&&!jump&&!peek;
   const int lift=event&&abs(phase)<380?lroundf(6*cosf(phase*.00413367f)):
@@ -56,9 +56,10 @@ void render(Canvas& c,Text text,Palette p,const Reading& r,const Motion& m,uint3
     }
     box(end-4,114,9,2,r.second%1000<660?p.glow:p.dim);
   }
-  const char* line="build minute";
+  const Pair& pair=m.thoughts.pair;
+  const char* line=pair.first;
   if(peek){
-    line=caught?"caught me!":z<570?"hiding...":m.spot==0?"peek()":m.spot==1?"debugging...":"any bugs?";
+    if(caught)line=pair.second;
     const bool side=m.spot!=0;
     const int mid=(side?53:156)+lroundf(3*sinf((z-900)*.0032f));
     int h=lroundf((side?14:16)*fmaxf(0,fminf(1,fminf((z-570)/450.f,(3740-z)/490.f))));
@@ -80,18 +81,21 @@ void render(Canvas& c,Text text,Palette p,const Reading& r,const Motion& m,uint3
     }
     if(caught&&h>=13)heart(side?(m.spot==1?24:216):181,side?89:8);
   }else if(event){
-    line=phase<0?(hour?"deploying...":"compiling..."):"build passed!";
+    if(phase>=0)line=pair.second;
     if(hour&&phase>=0&&phase<1500)for(int i=0;i<7;++i){
       int a=22+17*i,b=86+i%3*5+phase/150;
       box(a-2,b,5,1,p.glow);box(a,b-2,1,5,p.glow);
     }
-  }else if(m.act==Act::Wave){line="hello, human!";heart(x+(x>201?-26:26),94-int(4*sinf(age*.002f)));}
-  else if(m.act==Act::Dash)line="turbo mode!";
-  else if(m.act==Act::Reverse)line="git revert";
-  else if(m.act==Act::Jump)line="jump()";
-  else if(m.act==Act::Nap)line="back online!";
-  else if(m.chasing)line=m.dir>0?"syncing...":r.second<7000?"next build...":"rolling back...";
-  else if(m.justLanded)line="in sync!";
+  }else if(m.act==Act::Wave){
+    if(age>=1300)line=pair.second;
+    heart(x+(x>201?-26:26),94-int(4*sinf(age*.002f)));
+  }else if(m.act==Act::Reverse&&age>=1050)line=pair.second;
+  else if(m.act==Act::Nap)line=m.wakeLine;
+  else if(m.act==Act::Walk){
+    line=m.thoughts.walkingLine(now);
+    if(!line)line=m.chasing?(m.dir>0?"syncing...":r.second<7000?"next build...":"rolling back..."):
+      m.justLanded?"in sync!":"build minute";
+  }
   if(nap)line=m.quiet||!m.napLine?"zzz...":m.napLine;
   if(m.chasing||m.act==Act::Dash)for(int i=0;i<2;++i){
     int a=x-m.dir*(21+i*4)-2;
