@@ -168,7 +168,7 @@ private struct MenuWindowBounds: NSViewRepresentable {
     }
 }
 
-private extension MicrophoneMenu.Icon {
+extension MicrophoneMenu.Icon {
     var tint: Color {
         switch self {
         case .live: return .mint
@@ -223,21 +223,24 @@ private struct PanelButton: ButtonStyle {
     }
 }
 
-private struct VoiceButtonStyle: ButtonStyle {
+struct VoiceButtonStyle: ButtonStyle {
     let stopping: Bool
+    var prominent = false
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
     func makeBody(configuration: Configuration) -> some View {
-        let color = stopping ? Color.red : .blue
+        let filled = prominent && !stopping
+        let color = stopping ? Color.red : filled ? .white : .blue
         HStack(spacing: 5) {
             Image(systemName: stopping ? "stop.fill" : "play.fill").font(.system(size: 10))
                 .foregroundStyle(color).accessibilityHidden(true)
-            configuration.label.font(.system(size: 12, weight: .medium))
+            configuration.label.font(.system(size: prominent ? 13 : 12, weight: .medium))
+                .foregroundStyle(filled ? Color.white : .primary)
         }
-        .padding(.horizontal, 10).frame(height: 27)
+        .padding(.horizontal, prominent ? 14 : 10).frame(height: prominent ? 32 : 27)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(scheme == .dark ? .white.opacity(0.105) : .white.opacity(0.85)))
+            .fill(filled ? Color.blue : scheme == .dark ? .white.opacity(0.105) : .white.opacity(0.85)))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
             .strokeBorder(hovered && enabled ? color.opacity(0.55) : .primary.opacity(0.095)))
         .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.65 : 1)
@@ -246,9 +249,10 @@ private struct VoiceButtonStyle: ButtonStyle {
 }
 
 // A miniature of the hardware. Only the actual bridge level moves the bars.
-private struct DeviceDisplay: View {
+struct DeviceDisplay: View {
     let icon: MicrophoneMenu.Icon
     let level: Double
+    var inverted = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -265,6 +269,7 @@ private struct DeviceDisplay: View {
                 } else {
                     Image(systemName: icon == .muted ? "mic.slash.fill" : icon == .warning ? "exclamationmark.triangle.fill" : "mic.fill")
                         .font(.system(size: 11)).foregroundStyle(icon == .offline ? Color.gray : icon.tint)
+                        .rotationEffect(.degrees(inverted ? 180 : 0))
                 }
             }
             .frame(width: 20, height: 26)
@@ -273,12 +278,13 @@ private struct DeviceDisplay: View {
         .frame(width: 26, height: 44)
         .background(RoundedRectangle(cornerRadius: 6).fill(LinearGradient(colors: [Color(white: 0.32), Color(white: 0.18)], startPoint: .topLeading, endPoint: .bottomTrailing)))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.16)))
+        .rotationEffect(.degrees(inverted ? 180 : 0))
         .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
         .accessibilityHidden(true)
     }
 }
 
-private struct BatteryGauge: View {
+struct BatteryGauge: View {
     let battery: MicrophoneMenu.Battery
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme

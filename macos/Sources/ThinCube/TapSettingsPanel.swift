@@ -185,7 +185,7 @@ struct TapSettingsPanel: View {
             }
         }
         .padding(22).frame(width: 620, height: 710)
-        .tint(ShortcutStyle.amber)
+        .tint(.blue)
         .interactiveDismissDisabled(settings.working)
         .confirmationDialog("恢复推荐并保存到设备？", isPresented: $confirmRestore) {
             Button("恢复并保存") { Task { await settings.apply(model, restoreRecommended: true) } }

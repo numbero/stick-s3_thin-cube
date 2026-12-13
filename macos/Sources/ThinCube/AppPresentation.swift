@@ -56,13 +56,18 @@ import SwiftUI
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
             window.title = "ThinCube"; window.isReleasedWhenClosed = false
-            window.minSize = NSSize(width: 780, height: 500)
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.titlebarSeparatorStyle = .none
             window.delegate = self
-            let host = NSHostingController(rootView: MainView(model: model, discovery: model.discovery, presentation: self)
-                .frame(minWidth: 780, minHeight: 500))
-            host.sizingOptions = [.minSize]
-            if #available(macOS 14, *) { host.sceneBridgingOptions = [.toolbars] }
-            window.contentViewController = host
+            // Keep the frame owned by AppKit, including the transparent title bar.
+            let host = NSHostingView(rootView: MainView(model: model, presentation: self))
+            host.sizingOptions = []
+            window.contentView = host
+            NSLayoutConstraint.activate([
+                host.widthAnchor.constraint(greaterThanOrEqualToConstant: 780),
+                host.heightAnchor.constraint(greaterThanOrEqualToConstant: 500)
+            ])
             let restored = window.setFrameUsingName("ThinCubeMainWindow")
             window.setFrameAutosaveName("ThinCubeMainWindow")
             let onScreen = NSScreen.screens.contains {

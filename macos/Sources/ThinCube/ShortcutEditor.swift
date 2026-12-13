@@ -65,12 +65,9 @@ import ThinCubeCore
 }
 
 
-/// The shortcut editor uses the same colours and dimensions as Folotoy.
 enum ShortcutStyle {
-    static let amber = Color(red: 0.973, green: 0.690, blue: 0.000)
-    static let amberHi = Color(red: 1.000, green: 0.788, blue: 0.302)
-    static let groupFill = Color.white.opacity(0.05)
-    static let groupCornerRadius: CGFloat = 10
+    static let groupFill = Color.controlSurface
+    static let groupCornerRadius: CGFloat = 12
 }
 
 struct ShortcutEditor: View {
@@ -166,7 +163,7 @@ struct ShortcutEditor: View {
             if recording {
                 Text("等待按键…")
                     .font(.system(size: 13))
-                    .foregroundStyle(ShortcutStyle.amberHi)
+                    .foregroundStyle(Color.windowBlue)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     if let binding = model.shortcut(for: button) { KeycapRow(spec: binding.effectiveSpec) }
@@ -339,11 +336,11 @@ struct KeycapRow: View {
                     .padding(.horizontal, 8)
                     .frame(minWidth: 28, minHeight: 26)
                     .background(
-                        LinearGradient(colors: [.white.opacity(0.13), .white.opacity(0.05)],
+                        LinearGradient(colors: [.primary.opacity(0.10), .primary.opacity(0.04)],
                                        startPoint: .top, endPoint: .bottom),
                         in: RoundedRectangle(cornerRadius: 6)
                     )
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.09), lineWidth: 0.5))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.primary.opacity(0.12), lineWidth: 0.5))
             }
         }
     }

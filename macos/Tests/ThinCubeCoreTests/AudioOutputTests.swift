@@ -55,9 +55,41 @@ final class AudioOutputTests: XCTestCase {
         send(50)
         XCTAssertEqual(try sample(0.73).longestGapMs, 230, accuracy: 0.01)
         XCTAssertEqual(meter.phase, .interrupted)
+        XCTAssertTrue(meter.levels.isEmpty)
         render(75)
         XCTAssertEqual(try sample(0.76).longestGapMs, 250, accuracy: 0.01)
         XCTAssertEqual(meter.phase, .playing)
+    }
+
+    func testOutputTraceAdvancesAcrossSilenceAndResetsOnStop() throws {
+        for tick in 0..<80 {
+            send(tick, tick < 50 ? 0.25 : 0)
+            render(tick)
+            try sample(Double(tick) / 100)
+        }
+        XCTAssertEqual(meter.levels.count, AudioMeter.historyLimit)
+        XCTAssertEqual(try XCTUnwrap(meter.levels.first), 0.7993, accuracy: 0.001)
+        XCTAssertEqual(Array(meter.levels.suffix(10)), Array(repeating: 0.0, count: 10))
+        buffer.setSession(nil, at: 0.81)
+        try sample(0.82)
+        XCTAssertTrue(meter.levels.isEmpty)
+    }
+
+    func testRouteStateDoesNotReportStaleOrSilentOutputAsReady() {
+        func route(connected: Bool = true, preparing: Bool = false, prepared: Bool = true,
+                   muted: Bool = false, volume: Float = 1, rate: Double = 48000, db: Float = 0) -> AudioRouteState {
+            AudioRouteState(connected: connected, preparing: preparing, prepared: prepared,
+                status: BlackHoleStatus(alive: true, rate: rate, muted: muted, volume: volume, decibels: db))
+        }
+        XCTAssertEqual(route(), .ready)
+        XCTAssertEqual(route(connected: false), .offline)
+        XCTAssertEqual(route(preparing: true), .preparing)
+        XCTAssertEqual(route(prepared: false), .unavailable)
+        XCTAssertEqual(route(rate: 44100), .unavailable)
+        XCTAssertEqual(route(muted: true, volume: 0), .muted)
+        XCTAssertEqual(route(volume: 0), .zero)
+        XCTAssertEqual(route(volume: 0.4, db: -18), .attenuated)
+        XCTAssertEqual(AudioRouteState(connected: true, preparing: false, prepared: true, status: nil), .unavailable)
     }
 
     func testDelayedFirstFrameAndRecoveryWithoutUnmutingOldAudio() throws {

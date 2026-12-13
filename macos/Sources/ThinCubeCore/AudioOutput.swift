@@ -33,6 +33,22 @@ public struct BlackHoleStatus: Equatable, Sendable {
     }
 }
 
+/// BlackHole readiness is separate from whether the microphone is transmitting.
+public enum AudioRouteState: String, Sendable {
+    case offline = "等待设备", preparing = "准备中", unavailable = "未就绪"
+    case muted = "已静音", zero = "共享音量为零", attenuated = "音量偏低", ready = "输出已就绪"
+
+    public init(connected: Bool, preparing: Bool, prepared: Bool, status: BlackHoleStatus?) {
+        guard connected else { self = .offline; return }
+        guard !preparing else { self = .preparing; return }
+        guard prepared, let status, !status.needsPreparation else { self = .unavailable; return }
+        if status.muted == true { self = .muted }
+        else if status.volume == 0 { self = .zero }
+        else if status.warning != nil { self = .attenuated }
+        else { self = .ready }
+    }
+}
+
 /// A successful HAL write only submits a request. Re-read the same device
 /// before starting the audio unit or reporting that its volume was restored.
 public enum BlackHoleSetting: Sendable {
@@ -87,6 +103,10 @@ public struct AudioMeter: Equatable, Sendable {
     public enum Phase: Sendable { case preparing, playing, interrupted }
     public private(set) var phase = Phase.preparing
     public private(set) var peak: Float = 0
+    /// Recent output levels, oldest first. Collected by the existing UI meter,
+    /// never on the audio callback. Silence advances the trace too.
+    public static let historyLimit = 60
+    public private(set) var levels: [Double] = []
     public private(set) var low = false
     private var highUntil: TimeInterval = 0
     private var lowSince: TimeInterval?
@@ -105,6 +125,8 @@ public struct AudioMeter: Equatable, Sendable {
         guard session.firstOutputMs != nil else { self = Self(); return }
         phase = .playing
         peak = session.peak
+        if levels.count == Self.historyLimit { levels.removeFirst() }
+        levels.append(level)
         // Keep a near-full-scale transient visible, but never flag a silent pause.
         let db = dBFS ?? -.infinity
         if db >= -1 { highUntil = now + 1 }

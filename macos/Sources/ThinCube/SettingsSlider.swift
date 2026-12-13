@@ -6,17 +6,18 @@ import SwiftUI
 struct SettingsSliderRow: View {
     @Environment(\.isEnabled) private var isEnabled
     let title: String
+    let icon: String
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
     let valueLabel: String
+    var savedValue: Double? = nil
     var save: (() -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(title).frame(width: 72, alignment: .leading)
+        WindowRow(title: title, icon: icon) {
             SettingsSlider(value: $value, range: range, step: step, title: title, valueLabel: valueLabel)
-                .frame(minWidth: 120, maxWidth: .infinity)
+                .frame(minWidth: 120, maxWidth: 310)
                 .frame(height: 24)
                 .accessibilityRepresentation {
                     Slider(value: Binding(get: { value }, set: {
@@ -34,9 +35,10 @@ struct SettingsSliderRow: View {
                     @unknown default: break
                     }
                 }
-            Text(valueLabel).monospacedDigit().frame(width: 52, alignment: .trailing)
+            Text(valueLabel).monospacedDigit().frame(width: 38, alignment: .trailing)
             if let save {
-                Button("保存", action: save).frame(width: 58)
+                Button("保存", action: save).disabled(savedValue == value)
+                    .accessibilityLabel("保存" + title)
             } else {
                 Text("自动保存").font(.caption).foregroundStyle(.secondary).frame(width: 58)
             }
@@ -61,7 +63,7 @@ private struct SettingsSlider: NSViewRepresentable {
         slider.numberOfTickMarks = 0
         slider.isContinuous = true
         slider.controlSize = .regular
-        slider.trackFillColor = NSColor(srgbRed: 0.973, green: 0.690, blue: 0, alpha: 1)
+        slider.trackFillColor = .systemBlue
         if #available(macOS 26.0, *) { slider.tintProminence = .primary }
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         slider.target = context.coordinator

@@ -70,22 +70,19 @@ struct LaunchAtLoginToggle: View {
     }
 }
 
-struct LoginItemSettingsSection: View {
+struct LoginItemRow: View {
     @ObservedObject var settings: LoginItemSettings
 
     var body: some View {
-        Section {
-            LaunchAtLoginToggle(settings: settings)
-            Text(settings.detail)
-                .font(.callout).foregroundStyle(settings.needsApproval ? .orange : .secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        WindowRow(title: "开机自启", icon: "power", detail: settings.needsApproval ? settings.detail : nil) {
             if settings.needsApproval {
                 Button("打开系统登录项…") { settings.openSystemSettings() }
             }
-            if let error = settings.errorMessage {
-                Text(error).font(.callout).foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            }
-        } header: { Text("启动") }
+            LaunchAtLoginToggle(settings: settings).labelsHidden().help(settings.detail)
+        }
+        if let error = settings.errorMessage {
+            Text(error).font(.callout).foregroundStyle(.red).padding(.bottom, 10)
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        }
     }
 }
