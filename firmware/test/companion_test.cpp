@@ -112,13 +112,20 @@ int main(){
     for(int ms=0;ms<60000;ms+=37)for(int id=1;id<=4;id++){
       DeckBounds bounds{ms%480-240};
       const auto paused=Scene((ms%4)+1);
+      Tilt tilt;
+      tilt.x=rotation==1?1:-1;
+      tilt.y=ms%2?1:-1;
       const float gaze=card(bounds,[&](const char* s,int x,int y,uint16_t){
         assert(*s&&(!strcmp(s,"PAUSED"))==(Scene(id)==paused));
         bounds.drawRect(x,y,6*strlen(s),8,0);
-      },colors,Scene(id),paused,ms,bounds.offset);
+      },colors,Scene(id),paused,ms,bounds.offset,tilt);
+      if(paused==Scene(id)){
+        const float frozen=card(bounds,[](const char*,int,int,uint16_t){},colors,Scene(id),paused,ms,bounds.offset);
+        assert(gaze==frozen);
+      }
       assert(gaze>=0&&gaze<=1);
       DeckBounds left{0,true};
-      companion(left,Scene(id),ms,ms,gaze,0,false);
+      companion(left,Scene(id),ms,ms,gaze,0,false,tilt);
       companion(left,Scene(id),ms,ms,gaze,float(ms%240)/240,false);
       companion(left,Scene(id),ms,ms,gaze,0,true);
     }

@@ -9,6 +9,25 @@ namespace DeckPreview {
 using Scene=LandscapeGames::Scene;
 constexpr int PanelX=96, PanelWidth=240-PanelX;
 inline Scene choice(int i){return Scene(4-i);}
+// A separate, grip-relative input for the selector. Dropped sensor readings
+// and long render gaps must not reuse the previous grip.
+struct Tilt {
+  float x=0,y=0;
+  float baseX=0,baseY=0;
+  uint32_t last=0;
+  bool ready=false;
+  void sample(float horizontal,float pitch,uint32_t now){
+    if(!isfinite(horizontal)||!isfinite(pitch)){*this=Tilt{};return;}
+    const uint32_t dt=now-last;
+    last=now;
+    if(!ready||dt>350){
+      baseX=horizontal;baseY=pitch;x=y=0;ready=true;return;
+    }
+    const float k=float(dt)/(75+dt);
+    x+=k*(LandscapeTilt::mapped(LandscapeTilt::delta(horizontal,baseX),2,14)-x);
+    y+=k*(LandscapeTilt::mapped(LandscapeTilt::delta(pitch,baseY),2,14)-y);
+  }
+};
 struct Slide {
   static constexpr uint32_t Duration=240;
   Scene previous=Scene::None;
@@ -33,7 +52,7 @@ void star(Canvas& g,int a,int b,int h,uint16_t color){
 }
 // Drive the pose from the demo clock, independently of the real round.
 template<class Canvas>
-void companion(Canvas& g,Scene scene,uint32_t tick,uint32_t ms,float gaze,float slide,bool pressed){
+void companion(Canvas& g,Scene scene,uint32_t tick,uint32_t ms,float gaze,float slide,bool pressed,const Tilt& tilt=Tilt{}){
   using namespace ClawdStoryRaster;
   const float t=(tick%60000)*.001f;
   const float breath=sinf((ms%2400)*Pi/1200);
@@ -75,6 +94,14 @@ void companion(Canvas& g,Scene scene,uint32_t tick,uint32_t ms,float gaze,float 
       star(g,84,40,2,Palette::lite);
     }
   }
+  if(!pressed&&slide==0){
+    const float lean=fabsf(tilt.x);
+    a.angle=a.angle*(1-lean)+.16f*tilt.x;
+    a.cx=46+(a.cx-46)*(1-lean)+3*tilt.x;
+    a.look=a.look*(1-lean)+3*tilt.x;
+    a.eyeY=a.eyeY*(1-fabsf(tilt.y))+3*tilt.y;
+    a.right+=4*tilt.x;a.left-=4*tilt.x;
+  }
   if(!pressed&&ms%3700<110)a.eye=a.eyeR=1.5f;
   a.bottom-=jump;
   const int radius=26-int(jump*.7f);
@@ -94,13 +121,17 @@ inline const char* hint(Scene scene){
 
 // Return the horizontal position of the moving object for Clawd's gaze.
 template<class Canvas,class Label>
-float card(Canvas& g,Label text,Colors c,Scene scene,Scene paused,uint32_t ms,int x){
+float card(Canvas& g,Label text,Colors c,Scene scene,Scene paused,uint32_t ms,int x,const Tilt& input=Tilt{}){
   text(scene==paused?"PAUSED":hint(scene),x+100,23,scene==paused?c.ok:c.ink);
+  // The maze rolls downhill. The other games use the opposite aim axis.
+  const float tx=scene==paused?0:scene==Scene::Maze?input.x:-input.x;
+  const float ty=scene==paused?0:input.y;
+  const auto steer=[](float demo,float control){return demo*(1-fabsf(control))+control;};
   int focus=165;
   for(int a=100;a<232;a+=11)for(int b=37;b<111;b+=11)g.drawPixel(x+a,b,c.line);
   const float t=(ms%60000)*.001f;
   if(scene==Scene::Explore){
-    const int a=x+165+lroundf(40*cosf(t*1.6f)),b=72+lroundf(20*sinf(t*2));
+    const int a=x+165+lroundf(40*steer(cosf(t*1.6f),tx)),b=72+lroundf(20*steer(sinf(t*2),ty));
     focus=a-x;
     for(int j=0;j<3;j++)g.drawCircle(a,b,5+j*5,j?c.dim:c.ok);
     star(g,a,b,8,c.ink);star(g,x+134,52,3,c.ok);star(g,x+195,85,3,c.ok);
@@ -109,7 +140,7 @@ float card(Canvas& g,Label text,Colors c,Scene scene,Scene paused,uint32_t ms,in
       const float f=fmodf(t*.55f+j/3.f,1.f);
       star(g,x+165+lroundf(44*sinf((t+(1-f)/.55f)*2.2f)),36+lroundf(61*f),4,c.glow);
     }
-    focus=165+lroundf(44*sinf(t*2.2f));
+    focus=165+lroundf(44*steer(sinf(t*2.2f),tx));
     g.fillRect(x+focus-13,102,27,3,c.ok);
     for(int d:{-13,11})g.fillRect(x+focus+d,98,3,4,c.ok);
   }else if(scene==Scene::Maze){
@@ -118,20 +149,21 @@ float card(Canvas& g,Label text,Colors c,Scene scene,Scene paused,uint32_t ms,in
     static constexpr int path[][2]={{110,47},{117,97},{147,97},{147,45},{181,45},{181,97},{216,97},{216,46}};
     const float u=fmodf(t*.92f,7.f);const int k=int(u);
     const auto coord=[&](int d){return path[k][d]+lroundf((path[k+1][d]-path[k][d])*(u-k));};
-    focus=coord(0);
-    g.drawCircle(x+216,46,7,c.ok);g.fillCircle(x+focus,coord(1),4,c.glow);
+    focus=coord(0)+lroundf(4*tx);
+    g.drawCircle(x+216,46,7,c.ok);g.fillCircle(x+focus,coord(1)+lroundf(3*ty),4,c.glow);
   }else if(scene==Scene::Launch){
     const float f=fmodf(t,3.f)/3;
+    const float span=104-8*ty,height=45-7*tx;
     g.fillRect(x+105,96,14,5,c.dim);
     for(int i=0;i<=20;i++){
       const float u=i/20.f;
-      const int a=x+112+lroundf(104*u),b=91-lroundf(47*sinf(u*3.141593f));
+      const int a=x+112+lroundf(span*u),b=91-lroundf(height*sinf(u*3.141593f));
       g.drawPixel(a,b,c.ink);
       if(i&&i<20&&i%5==0)g.drawCircle(a,b,7,f>=u?c.ok:c.dim);
     }
-    focus=112+lroundf(104*f);
-    g.fillCircle(x+focus,91-lroundf(47*sinf(f*3.141593f)),4,c.glow);
+    focus=112+lroundf(span*f);
+    g.fillCircle(x+focus,91-lroundf(height*sinf(f*3.141593f)),4,c.glow);
   }
-  return (focus-110)/110.f;
+  return ClawdStoryRaster::clamp((focus-110)/110.f);
 }
 }

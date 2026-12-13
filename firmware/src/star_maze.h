@@ -9,13 +9,13 @@ struct StarMaze {
   static constexpr float ContactGap=.001f;
   Wall walls[4]{};
   float x=88,y=99,vx=0,vy=0,goalX=218,goalY=46;
-  float accumulator=0;
+  float accumulator=0,impact=0;
   uint8_t level=0;
   uint32_t lastTick=0,elapsedMs=0;
   bool active=false,finished=false;
   static float clamp(float v,float lo,float hi){return fmaxf(lo,fminf(hi,v));}
   void preview(unsigned number){
-    level=number%3;x=88;y=99;goalX=218;goalY=46;vx=vy=accumulator=0;elapsedMs=0;
+    level=number%3;x=88;y=99;goalX=218;goalY=46;vx=vy=accumulator=impact=0;elapsedMs=0;
     const Wall layout[]={{104,34,7,55},{132,60,7,52},{161,34,7,55},{190,60,7,52}};
     for(unsigned i=0;i<4;i++)walls[i]=layout[i];
     if(level==1){x=306-x;goalX=306-goalX;for(auto& w:walls)w.x=306-w.x-w.w;}
@@ -26,9 +26,10 @@ struct StarMaze {
   void cancel(){active=finished=false;vx=vy=0;}
   void move(bool horizontal,float dt){
     float& p=horizontal?x:y;float& speed=horizontal?vx:vy;
+    const auto stop=[&](){impact=fmaxf(impact,fabsf(speed));speed=0;};
     p+=speed*dt;
     const float lo=(horizontal?Left:Top)+Radius,hi=(horizontal?Right:Bottom)-Radius;
-    if(p<lo||p>hi){p=clamp(p,lo,hi);speed=0;}
+    if(p<lo||p>hi){p=clamp(p,lo,hi);stop();}
     for(const auto& w:walls){
       const float cross=horizontal?y:x;
       const float edge=clamp(cross,horizontal?w.y:w.x,horizontal?w.y+w.h:w.x+w.w);
@@ -39,11 +40,12 @@ struct StarMaze {
       const float gap=sqrtf(Radius*Radius-delta*delta),near=horizontal?w.x:w.y,far=horizontal?w.x+w.w:w.y+w.h;
       if(p<=near-gap||p>=far+gap)continue;
       p=speed>0?near-gap-ContactGap:speed<0?far+gap+ContactGap:p<(near+far)*.5f?near-gap-ContactGap:far+gap+ContactGap;
-      speed=0;
+      stop();
     }
     p=clamp(p,lo,hi);
   }
   bool update(float tx,float ty,uint32_t now){
+    impact=0;
     if(!active)return false;
     const uint32_t elapsed=now-lastTick;lastTick=now;
     elapsedMs+=elapsed;

@@ -20,6 +20,7 @@ extern const char* firmwareVersion();
 #include "display_motion.h"
 #include "landscape_games.h"
 #include "deck_preview.h"
+#include "game_pet.h"
 #include "desk_clock_render.h"
 #include <esp_timer.h>
 #include "audio_input.h"
@@ -74,6 +75,8 @@ ClawdStory::Policy stories;
 ClawdStory::Surprises surprises;
 Companion::Events companion;
 DeckPreview::Slide deckSlide;
+DeckPreview::Tilt deckTilt;
+GamePet::State gamePet;
 uint32_t storySeed=0;
 ClawdStory::Id storyDemoRequest=ClawdStory::Id::None;
 uint8_t storyDemoNext=0;
@@ -717,6 +720,8 @@ void uiTick(uint32_t ms){
   if(!M5.BtnA.isPressed()&&!M5.BtnA.wasClicked()){debugHeld=false;debugBlocked=false;}
   const bool deck=(deviceDisplayRotation()&1)&&!devicePairWindow();
   const bool clockMode=deck&&gameRotation==3;
+  if(!deck||clockMode||special||uiRotationActive()||deviceStreaming()||petState()==PET_SLEEP||
+     games.phase!=LandscapeGames::Phase::Select)deckTilt=DeckPreview::Tilt{};
   if(!special)games.observe(deck&&!clockMode?gameRotation:0);
   const auto gameAction=gameButton.update(ms,M5.BtnA.isPressed(),M5.BtnA.wasClicked(),games.active(),
     deck&&!uiRotationActive()&&!special&&!debugHeld&&ownedA.valid,
@@ -764,11 +769,13 @@ void uiTick(uint32_t ms){
     if(gameAction==LandscapeButton::Action::Exit){
       games.cancel();idlePower.activity(ms);uiLog("game ended");
     }
+    const bool resuming=games.resumable();
     if(gameAction==LandscapeButton::Action::Enter&&!wakeAConsumed&&!debugHeld&&!s_debug){
       if(petState()==PET_SLEEP)goWake("game A");
       else if(games.active()){
         if(games.fire(ms)){idlePower.activity(ms);soundRequest(SoundCue::Poke);uiLog("launch shot %u",games.launch.shots);}
       }else if(games.begin(gameRotation,tilt,vertical,ms)){
+        if(!resuming)gamePet=GamePet::State{};
         deckSlide.previous=LandscapeGames::Scene::None;
         wordsGamePlayed=true;wordsCaught=false;
         idlePower.activity(ms);uiLog("%s start",LandscapeGames::name(games.selected));
@@ -778,6 +785,7 @@ void uiTick(uint32_t ms){
     }
     if(!M5.BtnA.isPressed()&&!M5.BtnA.wasClicked())games.shotLatched=false;
     const auto event=games.update(gameRotation,tilt,vertical,petState()!=PET_SLEEP,ms);
+    gamePet.update(games,event,ms);
     if(event.explore==Exploration::Event::Locked){
       idlePower.activity(ms);petPoke();soundRequest(SoundCue::Scan);s_stateAt=ms;uiLog("target locked");
     }else if(event.explore==Exploration::Event::Found){
@@ -1336,11 +1344,17 @@ static void renderDeck(uint32_t ms,LandscapeGames::Scene scene){
   drawBattery(W-8-BATTERY_W,3);
   canvas.drawFastHLine(8,19,224,C::dim2);
   const DeckPreview::Colors colors{C::ink,C::glow,C::dim,C::dim2,C::ok};
+  if(!uiRotationActive()&&motionActivityHealthy(ms)){
+    const auto input=motionDiag();
+    const auto rotation=canvasRotation(ms);
+    deckTilt.sample(LandscapeTilt::mazeHorizontalDegrees(input.ax,input.ay,rotation),
+                    LandscapeTilt::mazePitchDegrees(input.ax,input.ay,input.az,rotation),ms);
+  }else deckTilt=DeckPreview::Tilt{};
   const int offset=deckSlide.offset(ms);
   const auto draw=[&](LandscapeGames::Scene id,int x){
     const uint32_t tick=id==games.paused?games.clock:ms;
     return DeckPreview::card(canvas,[](const char* s,int a,int b,uint16_t ink){pixelText(s,a,b,ink);},
-      colors,id,games.paused,tick,x);
+      colors,id,games.paused,tick,x,deckTilt);
   };
   canvas.setClipRect(DeckPreview::PanelX,20,DeckPreview::PanelWidth,98);
   if(offset)draw(deckSlide.previous,offset-deckSlide.direction*DeckPreview::PanelWidth);
@@ -1351,9 +1365,19 @@ static void renderDeck(uint32_t ms,LandscapeGames::Scene scene){
   canvas.drawFastVLine(92,25,88,C::dim2);
   canvas.setClipRect(0,20,92,98);
   DeckPreview::companion(canvas,scene,scene==games.paused?games.clock:ms,ms,gaze,
-                         float(abs(offset))/DeckPreview::PanelWidth,pressingStart);
+                         float(abs(offset))/DeckPreview::PanelWidth,pressingStart,deckTilt);
   canvas.clearClipRect();
   drawGameFooter(ms,pressingStart);present(ms);
+}
+
+// Keep the existing radio and rest sprites whenever they own the character.
+static bool drawRoundPet(uint32_t ms){
+  if(deviceStreaming()||petState()==PET_SLEEP||(!games.active()&&!games.result()))return false;
+  const bool wide=games.playing==LandscapeGames::Scene::Explore;
+  canvas.setClipRect(1,38,wide?117:71,wide?72:63);
+  GamePet::draw(canvas,GamePet::frame(games,gamePet,ms));
+  canvas.clearClipRect();
+  return true;
 }
 
 void renderExploration(uint32_t ms){
@@ -1362,15 +1386,16 @@ void renderExploration(uint32_t ms){
     canvas.setFont(&fonts::Font0);canvas.setTextSize(1);canvas.setTextWrap(false,false);
     canvas.setTextDatum(textdatum_t::top_left);canvas.setTextColor(color);canvas.drawString(s,x,y);
   };
-  text("CLAWD // DECK",8,6,C::ink);
+  text("CLAWD // EXPLORE",8,6,C::ink);
   drawStatusIcons(W-8-BATTERY_W-6-UIStatus::Width,4,ms);
   drawBattery(W - 8 - BATTERY_W, 3);
   canvas.drawFastHLine(8,19,224,C::dim2);
   canvas.drawFastVLine(119,26,88,C::dim2);
   const bool asleep=petState()==PET_SLEEP;
-  text(stateName(petState()),10,26,C::dim);
+  text(asleep||deviceStreaming()?stateName(petState()):exploration.revealed?"FOUND":
+       exploration.scanning?"SCANNING":exploration.near?"CLOSE":"SEARCH",10,26,C::dim);
   for(int i=0;i<5;i++)canvas.fillRect(15+i*20,111,8,1,C::dim2);
-  petSetScale(1.35f);petDraw(&canvas,38,ms,deviceStreaming()?2:10,exploration.offset);
+  if(!drawRoundPet(ms)){petSetScale(1.35f);petDraw(&canvas,38,ms,deviceStreaming()?2:10,exploration.offset);}
 
   text(asleep?"REST / A:WAKE":games.resumable()?"PAUSED":exploration.scanning?"LOCKED / SCAN":exploration.active?"AIM / ROT LOCK":exploration.revealed?"DISCOVERY":"A:EXPLORE",130,26,exploration.scanning?C::ok:C::glow);
   for(int x=136;x<232;x+=12)for(int y=43;y<100;y+=12)canvas.drawPixel(x,y,C::dim2);
@@ -1434,9 +1459,11 @@ void renderStarCatch(uint32_t ms){
   canvas.drawFastHLine(8,19,224,C::dim2);canvas.drawFastVLine(75,26,86,C::dim2);
   const bool asleep=petState()==PET_SLEEP;
   text(asleep?"REST":games.resumable()?"PAUSED":catchStars.active?"FOCUS":"READY",8,26,C::dim);
-  canvas.setClipRect(1,38,73,63);
-  petSetScale(deviceStreaming()?.74f:.87f);petDraw(&canvas,47,ms,deviceStreaming()?2:8,catchStars.offset);
-  canvas.clearClipRect();
+  if(!drawRoundPet(ms)){
+    canvas.setClipRect(1,38,73,63);
+    petSetScale(deviceStreaming()?.74f:.87f);petDraw(&canvas,47,ms,deviceStreaming()?2:8,catchStars.offset);
+    canvas.clearClipRect();
+  }
   char label[24];
   if(catchStars.combo>1){snprintf(label,sizeof(label),"X%u",catchStars.combo);text(label,8,102,C::ok);}
   else text("CLAWD",8,102,C::dim);
@@ -1473,7 +1500,9 @@ void drawNewGameHeader(const char* title,uint32_t ms){
   drawStatusIcons(W-8-BATTERY_W-6-UIStatus::Width,4,ms);drawBattery(W-8-BATTERY_W,3);
   canvas.drawFastHLine(8,19,224,C::dim2);
   pixelText(petState()==PET_SLEEP?"REST":games.resumable()?"PAUSED":games.active()?"FOCUS":"READY",8,26,C::dim);
-  canvas.setClipRect(1,38,70,64);petSetScale(.83f);petDraw(&canvas,47,ms,8,games.offsetX);canvas.clearClipRect();
+  if(!drawRoundPet(ms)){
+    canvas.setClipRect(1,38,70,64);petSetScale(.83f);petDraw(&canvas,47,ms,8,games.offsetX);canvas.clearClipRect();
+  }
   pixelText("CLAWD",8,106,C::dim);
   for(int x=83;x<231;x+=12)for(int y=40;y<112;y+=12)canvas.drawPixel(x,y,C::dim2);
 }
