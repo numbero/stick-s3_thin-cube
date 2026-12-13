@@ -8,7 +8,11 @@
 
 struct DeckBounds {
   int offset;
-  void point(int x,int y){assert(x>=offset&&x<offset+240&&y>19&&y<118);}
+  bool pet=false;
+  void point(int x,int y){
+    if(pet)assert(x>=0&&x<92&&y>=20&&y<118);
+    else assert(x>=offset+DeckPreview::PanelX&&x<offset+240&&y>19&&y<118);
+  }
   void drawRect(int x,int y,int w,int h,uint16_t){point(x,y);point(x+w-1,y+h-1);}
   void fillRect(int x,int y,int w,int h,uint16_t c){drawRect(x,y,w,h,c);}
   void drawCircle(int x,int y,int r,uint16_t){point(x-r,y-r);point(x+r,y+r);}
@@ -90,14 +94,33 @@ int main(){
     }
   }
   using namespace DeckPreview;
+  LandscapeGames games;
+  games.observe(1);
+  const Colors colors{1,2,3,4,5};
+  for(int i=0;i<4;i++){
+    assert(choice(i)==games.selected);
+    games.next(1);
+  }
   for(int rotation:{1,3}){
     Slide slide;slide.start(Scene::Explore,rotation,0xffffff00u);
-    assert(slide.offset(0xffffff00u)==(rotation==3?240:-240));
-    assert(slide.offset(64)==0);
+    const int shift=rotation==3?-PanelWidth:PanelWidth;
+    assert(slide.offset(0xffffff00u)==shift);
+    assert(slide.offset(0xffffff00u+Slide::Duration/2)==shift/2);
+    slide.start(Scene::Maze,rotation,0xffffffc0u);
+    assert(slide.previous==Scene::Maze&&slide.offset(0xffffffc0u)==shift);
+    assert(slide.offset(0xffffffc0u+Slide::Duration)==0&&slide.previous==Scene::None);
     for(int ms=0;ms<60000;ms+=37)for(int id=1;id<=4;id++){
       DeckBounds bounds{ms%480-240};
-      card(bounds,[&](const char* s,int x,int y,uint16_t){bounds.drawRect(x,y,6*strlen(s),8,0);},
-           {1,2,3,4,5},Scene(id),Scene((ms%4)+1),ms,bounds.offset);
+      const auto paused=Scene((ms%4)+1);
+      const float gaze=card(bounds,[&](const char* s,int x,int y,uint16_t){
+        assert(*s&&(!strcmp(s,"PAUSED"))==(Scene(id)==paused));
+        bounds.drawRect(x,y,6*strlen(s),8,0);
+      },colors,Scene(id),paused,ms,bounds.offset);
+      assert(gaze>=0&&gaze<=1);
+      DeckBounds left{0,true};
+      companion(left,Scene(id),ms,ms,gaze,0,false);
+      companion(left,Scene(id),ms,ms,gaze,float(ms%240)/240,false);
+      companion(left,Scene(id),ms,ms,gaze,0,true);
     }
   }
   puts("Companion reactions, rest, tilt, 18s firefly and four deck preview bounds passed");

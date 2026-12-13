@@ -33,7 +33,7 @@ struct Pose {
   int missing=-1;
   Pose(float x,float y,float scale,float w):cx(x),bottom(y),k(scale),weight(w){}
 };
-template<class Surface> class Painter {
+template<class Surface,int OriginY=60> class Painter {
  public:
   Painter(Surface& target,ClawdStory::Id scene,float seconds,uint32_t variant=0):g(target),id(scene),t(seconds),seed(variant){}
   void draw(){
@@ -158,6 +158,7 @@ template<class Surface> class Painter {
     }
     pet(a);
   }
+  void drawPet(const Pose& pose){pet(pose);}
  private:
   Surface& g;ClawdStory::Id id;float t,alpha=1;uint32_t seed;
   uint16_t ink(uint16_t color)const{
@@ -170,9 +171,9 @@ template<class Surface> class Painter {
   }
   void rect(float x,float y,float w,float h,uint16_t c){
     if(w<=0||h<=0)return;
-    g.fillRect(lroundf(x),60+lroundf(y),std::max(1,int(ceilf(w))),std::max(1,int(ceilf(h))),ink(c));
+    g.fillRect(lroundf(x),OriginY+lroundf(y),std::max(1,int(ceilf(w))),std::max(1,int(ceilf(h))),ink(c));
   }
-  void line(float x,float y,float ex,float ey,uint16_t c){g.drawLine(lroundf(x),60+lroundf(y),lroundf(ex),60+lroundf(ey),ink(c));}
+  void line(float x,float y,float ex,float ey,uint16_t c){g.drawLine(lroundf(x),OriginY+lroundf(y),lroundf(ex),OriginY+lroundf(ey),ink(c));}
   void poly(std::initializer_list<Point> points,uint16_t c){
     const Point* p=points.begin();const unsigned n=points.size();if(n<3||n>6)return;
     float low=p[0].y,high=low;for(const auto& q:points){low=std::min(low,q.y);high=std::max(high,q.y);}

@@ -769,6 +769,7 @@ void uiTick(uint32_t ms){
       else if(games.active()){
         if(games.fire(ms)){idlePower.activity(ms);soundRequest(SoundCue::Poke);uiLog("launch shot %u",games.launch.shots);}
       }else if(games.begin(gameRotation,tilt,vertical,ms)){
+        deckSlide.previous=LandscapeGames::Scene::None;
         wordsGamePlayed=true;wordsCaught=false;
         idlePower.activity(ms);uiLog("%s start",LandscapeGames::name(games.selected));
         if(games.preferencesDirty)gamePreferencesAt=ms;
@@ -1307,7 +1308,7 @@ void renderOta(uint32_t ms){
 
 // A landscape scene, rather than a rotated portrait dashboard. Everything in
 // the play field is local fiction; battery and status icons remain real state.
-void drawGameFooter(uint32_t ms){
+void drawGameFooter(uint32_t ms,bool pressingStart=false){
   canvas.drawFastHLine(8,118,224,C::dim2);
   const auto scene=games.scene(canvasRotation(ms));
   const bool asleep=petState()==PET_SLEEP;
@@ -1315,26 +1316,44 @@ void drawGameFooter(uint32_t ms){
     (!games.ready(ms)?"READY...":scene==LandscapeGames::Scene::Launch?
       (games.launch.phase==TelekineticLaunch::Phase::Flight?"FLYING":"A:FIRE"):"HOLD A:EXIT"):
     games.result()?((scene==LandscapeGames::Scene::Maze||(scene==LandscapeGames::Scene::Launch&&games.launch.won))?"A:NEXT LV":scene==LandscapeGames::Scene::Launch?"A:RETRY":"A:AGAIN"):"A:START";
-  pixelText(action,8,124,C::ink);
+  if(pressingStart)canvas.fillRect(6,122,6*strlen(action)+4,12,C::glow);
+  pixelText(action,8,124,pressingStart?C::screen:games.resumable()?C::ok:C::ink);
   pixelText(asleep?"B:WAKE":"B:GAME",163,124,C::dim);
-  for(unsigned i=0;i<4;i++)canvas.fillRect(214+i*5,126,3,i+1==unsigned(scene)?5:2,i+1==unsigned(scene)?C::glow:C::dim2);
+  for(int i=0;i<4;i++){
+    const bool selected=DeckPreview::choice(i)==scene;
+    const int x=210+i*6;
+    if(DeckPreview::choice(i)==games.paused){
+      for(int d:{0,3})canvas.fillRect(x+d,124,2,7,C::ok);
+    }else canvas.fillRect(x,selected?125:128,4,selected?6:3,selected?C::glow:C::dim2);
+  }
 }
 
 static void renderDeck(uint32_t ms,LandscapeGames::Scene scene){
   canvas.fillSprite(C::screen);
-  pixelText("CLAWD // DECK",8,6,C::ink);
+  pixelText("CLAWD //",8,6,C::ink);
+  pixelText(LandscapeGames::name(scene),62,6,C::glow);
   drawStatusIcons(W-8-BATTERY_W-6-UIStatus::Width,4,ms);
   drawBattery(W-8-BATTERY_W,3);
   canvas.drawFastHLine(8,19,224,C::dim2);
+  const DeckPreview::Colors colors{C::ink,C::glow,C::dim,C::dim2,C::ok};
   const int offset=deckSlide.offset(ms);
   const auto draw=[&](LandscapeGames::Scene id,int x){
     const uint32_t tick=id==games.paused?games.clock:ms;
-    DeckPreview::card(canvas,[](const char* s,int a,int b,uint16_t ink){pixelText(s,a,b,ink);},
-      {C::ink,C::glow,C::dim,C::dim2,C::ok},id,games.paused,tick,x);
+    return DeckPreview::card(canvas,[](const char* s,int a,int b,uint16_t ink){pixelText(s,a,b,ink);},
+      colors,id,games.paused,tick,x);
   };
-  if(offset)draw(deckSlide.previous,offset-deckSlide.direction*240);
-  draw(scene,offset);
-  drawGameFooter(ms);present(ms);
+  canvas.setClipRect(DeckPreview::PanelX,20,DeckPreview::PanelWidth,98);
+  if(offset)draw(deckSlide.previous,offset-deckSlide.direction*DeckPreview::PanelWidth);
+  const float gaze=draw(scene,offset);
+  canvas.clearClipRect();
+
+  const bool pressingStart=gameButton.previousA&&!gameButton.blocked&&!uiRotationActive();
+  canvas.drawFastVLine(92,25,88,C::dim2);
+  canvas.setClipRect(0,20,92,98);
+  DeckPreview::companion(canvas,scene,scene==games.paused?games.clock:ms,ms,gaze,
+                         float(abs(offset))/DeckPreview::PanelWidth,pressingStart);
+  canvas.clearClipRect();
+  drawGameFooter(ms,pressingStart);present(ms);
 }
 
 void renderExploration(uint32_t ms){
