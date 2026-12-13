@@ -3,6 +3,7 @@
 #include "../src/voice_state.h"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <initializer_list>
 
 struct BoundsCanvas {
@@ -30,6 +31,19 @@ int main(){
   control.heartbeat(0);assert(control.connected(0));
 
   using namespace UIStatus;
+  for(bool muted:{false,true}){
+    auto home=portraitKeys(false,false,muted,false,true,true);
+    assert(!strcmp(home.b,muted?"B:UNMUTE":"B:MUTE"));
+    assert(!home.highlightA&&!home.highlightB);
+    assert(6*(strlen(home.a)+strlen(home.b))<135-8);
+  }
+  for(bool a:{false,true})for(bool b:{false,true}){
+    auto keys=portraitKeys(true,true,false,false,a,b);
+    assert(!strcmp(keys.a,"A:KEY")&&!strcmp(keys.b,"B:KEY"));
+    assert(keys.highlightA==a&&keys.highlightB==b);
+    auto single=portraitKeys(true,false,false,false,a,b);
+    assert(single.highlightA==a&&!single.highlightB&&!strcmp(single.b,"B:MUTE"));
+  }
   VoiceInputs s{false,false,true,true,true,true,true,false};
   assert(voiceIcon(s)==VoiceIcon::None);
   s.audioReady=false;assert(voiceIcon(s)==VoiceIcon::Warning);

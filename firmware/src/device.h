@@ -15,6 +15,8 @@ void devicePause(); // transient power/transport interruption; keep pose eligibl
 bool deviceStreaming();
 bool deviceCaptureRequested(); // includes prewarming and pending pose/manual starts
 bool deviceVoicePreparing();
+bool deviceHeldA();
+bool deviceHeldB();
 bool deviceHeld();
 bool deviceWalkieKeysActive();
 bool deviceMuted();

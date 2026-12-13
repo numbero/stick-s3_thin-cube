@@ -1,5 +1,7 @@
 #pragma once
 #include "clawd_story_policy.h"
+#include "firefly.h"
+#include "clawd_play.h"
 #include <algorithm>
 #include <math.h>
 #include <initializer_list>
@@ -33,7 +35,7 @@ struct Pose {
 };
 template<class Surface> class Painter {
  public:
-  Painter(Surface& target,ClawdStory::Id scene,float seconds):g(target),id(scene),t(seconds){}
+  Painter(Surface& target,ClawdStory::Id scene,float seconds,uint32_t variant=0):g(target),id(scene),t(seconds),seed(variant){}
   void draw(){
     switch(id){
       case ClawdStory::Id::Repair:repair();break;
@@ -48,12 +50,116 @@ template<class Surface> class Painter {
       case ClawdStory::Id::Garden:garden();break;
       case ClawdStory::Id::Plane:plane();break;
       case ClawdStory::Id::Whale:whale();break;
+      case ClawdStory::Id::Firefly:firefly();break;
       case ClawdStory::Id::Portal:portal();break;
       default:break;
     }
   }
+  void play(ClawdPlay::Move move){
+    using ClawdPlay::Move;
+    const float w=gate(t,0,.2f,3.25f,3.88f);
+    Pose a(67.5f,97.6f,1.55f,w);
+    a.gentle=true;
+    switch(move){
+      case Move::Bounce:{
+        const float jump=hop(t,.4f,.98f)+.65f*hop(t,1.14f,1.64f)+.4f*hop(t,1.8f,2.18f);
+        a.bottom-=15*jump;a.left=a.right=4*jump;
+        a.squash=1-.19f*(hop(t,.1f,.4f)+hop(t,.98f,1.14f)+hop(t,1.64f,1.8f)+hop(t,2.18f,2.4f));
+        a.eyeY=-2*jump;
+        break;
+      }
+      case Move::Wink:{
+        const float wink=gate(t,.36f,.5f,1,1.12f)+gate(t,1.48f,1.6f,2.35f,2.56f);
+        a.eyeR=6.5f-5.3f*wink;a.right=5*wink;a.angle=.05f*wink;a.look=2;
+        fade(wink,[&]{star(120,27,1.6f);star(127,19,.75f);});
+        break;
+      }
+      case Move::Shuffle:{
+        const float beat=sinf(8*t);
+        a.cx+=8*w*sinf(4*t);a.angle=.075f*beat;
+        a.left=4*beat;a.right=-4*beat;
+        for(int i=0;i<4;i++)a.steps[i]=-5*std::max(0.f,i%2?beat:-beat);
+        fade(w,[&]{rect(109,7,2,8,Palette::glow);rect(111,7,4,2,Palette::glow);ellipse(107,15,3,2,Palette::glow);});
+        break;
+      }
+      case Move::Sneeze:{
+        const float in=gate(t,.18f,.98f,1.12f,1.22f),out=hop(t,1.12f,1.55f);
+        a.squash=1+.1f*in-.28f*out;a.cx+=in*sinf(t*42)*2;
+        a.eye=6.5f-5*gate(t,.76f,1,1.54f,1.78f);a.left=a.right=-5*out;
+        const float gust=rise(t,1.12f,1.94f);
+        fade(hop(t,1.12f,1.94f),[&]{for(int i=0;i<3;i++)star(104+gust*(17+3*i),52-9*i-18*gust,.9f);});
+        break;
+      }
+      case Move::Float:{
+        const float up=gate(t,.15f,.95f,2.48f,3.2f);
+        a.bottom-=up*(12+3*sinf(t*5));a.look=2*sinf(3*t);a.left=a.right=3*up;
+        fade(up,[&]{ellipse(67,95,20-6*up,1,Dim);});
+        break;
+      }
+      case Move::Hide:{
+        const float hide=gate(t,.08f,.53f,2.12f,2.65f);
+        a.k=1.55f-.83f*hide;a.eye=6.5f-5*hide;
+        a.eyeR=a.eye+5*gate(t,1.1f,1.3f,1.8f,1.97f);a.look=3*hide;
+        break;
+      }
+      case Move::Bow:{
+        const float bow=gate(t,.3f,.94f,1.9f,2.5f);
+        a.squash=1-.35f*bow;a.eyeY=10*bow;a.eye=6.5f-5*bow;
+        a.left=a.right=-6*bow;
+        break;
+      }
+      case Move::Stretch:{
+        const float pull=gate(t,.25f,1.1f,1.95f,2.43f);
+        a.squash=1+.16f*pull-.12f*hop(t,2.43f,2.74f);
+        a.xscale=1-.2f*pull;a.left=a.right=8*pull;a.eye=6.5f-4*pull;
+        break;
+      }
+      case Move::Heart:{
+        const float beat=hop(t,.32f,.82f)+hop(t,1.02f,1.52f);
+        a.bottom-=5*beat;a.eye=6.5f-5*gate(t,.4f,.65f,2.15f,2.55f);
+        a.left=a.right=4*beat;
+        fade(gate(t,.15f,.6f,2.28f,2.94f),[&]{
+          static constexpr unsigned rows[]={54,127,127,62,28,8};
+          for(unsigned j=0;j<6;j++)for(unsigned i=0;i<7;i++)if(rows[j]&(1u<<i))
+            rect(109+2*i,14+2*j-7*beat,2,2,Palette::lite);
+        });
+        break;
+      }
+      case Move::Spin:{
+        const float spin=rise(t,.23f,1.67f);
+        a.angle=2*Pi*(spin<1?spin:0);a.k=1.55f-.44f*gate(t,.05f,.37f,1.55f,1.92f);
+        a.bottom-=13*gate(t,.14f,.44f,1.48f,1.92f);
+        a.look=3*sinf(13*t)*gate(t,1.75f,1.94f,2.74f,3.2f);
+        break;
+      }
+      default:break;
+    }
+    pet(a);
+  }
+  void restTransition(float fraction){
+    const float down=rise(fraction,0,1);
+    Pose a(67.5f,97.6f+66*down,1.55f,1);
+    a.eye=6.5f-4.9f*rise(fraction,.45f,.95f);
+    a.left=a.right=-4*down;
+    pet(a);
+  }
+  void reaction(bool search){
+    Pose a(67.5f,97.6f,1.55f,1);
+    if(search){
+      const float phase=fmodf(t,5.f);
+      const float tilt=rise(t,.36f,.91f)*(1-2*gate(phase,2.38f,3,4.53f,5));
+      a.angle=tilt*(.086f+.014f*sinf(t*4));a.look=tilt*2.8f;
+      a.eyeY=-2*rise(t,.28f,.56f);a.left=a.right=2*fabsf(tilt);
+      if((t>.18f&&t<.33f)||(phase>2.55f&&phase<2.68f))a.eye=1.4f;
+    }else{
+      a.bottom-=16*hop(t,0,.48f)+4*hop(t,.48f,.8f);
+      a.left=a.right=3*gate(t,0,.12f,.65f,1);
+      if(t<.75f){star(11,18,1,Palette::lite);star(124,46,1,Palette::lite);}
+    }
+    pet(a);
+  }
  private:
-  Surface& g;ClawdStory::Id id;float t,alpha=1;
+  Surface& g;ClawdStory::Id id;float t,alpha=1;uint32_t seed;
   uint16_t ink(uint16_t color)const{
     if(alpha>=.999f)return color;
     const unsigned r=(color>>11)*255/31,gg=((color>>5)&63)*255/63,b=(color&31)*255/31;
@@ -301,6 +407,21 @@ template<class Surface> class Painter {
       rect(82,80,2,blink?1:3,Palette::body);rect(88,80,2,blink?1:3,Palette::body);
       fade(rise(t,5.05f,5.35f),[&]{const bool sb=hop(t,5.6f,5.8f)>.2f;rect(92,86,2,sb?1:2,Palette::glow);rect(97,86,2,sb?1:2,Palette::glow);});
     });});
+  }
+  void firefly(){
+    const auto spark=Firefly::sample(t,seed),focus=Firefly::sample(t-.095f,seed),follow=Firefly::sample(t-.26f,seed);
+    Pose a=actor(67.5f+(follow.x-67)*.115f,107-11*spark.jump+spark.hit,1.52f);
+    a.look=(focus.x-67)*.064f;a.eyeY=-2.4f;
+    a.left=a.right=1+2*spark.hit+3*spark.jump;
+    if(spark.hit>.4f||spark.jump>.65f||fmodf(t,4.7f)>4.55f)a.eye=1.6f;
+    pet(a);
+    fade(a.weight,[&]{
+      for(int i=7;i>0;i--){
+        auto tail=Firefly::sample(t-i*.019f,seed);
+        rect(tail.x,tail.y,1,1,i>3?Dim:Palette::glow);
+      }
+      star(spark.x,spark.y,1.2f+.28f*sinf(5.3f*t));
+    });
   }
   void gravity(){
     const float flip=rise(t,2.25f,4.15f),release=rise(t,4.75f,6.1f);

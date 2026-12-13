@@ -29,8 +29,25 @@ int main(int argc,char** argv){
   normal(0,13,6,13,ClawdStoryRaster::Palette::body);normal(60,13,6,13,ClawdStoryRaster::Palette::body);
   normal(6,0,54,39,ClawdStoryRaster::Palette::body);
   normal(12,13,6,6.5f,ClawdStoryRaster::Palette::eye);normal(48,13,6,6.5f,ClawdStoryRaster::Palette::eye);
+  // The desk wake/return moves outside the usual character clip, but must
+  // never paint over the status bar or the footer at row 224.
+  struct RestBounds {
+    int bottom=0;
+    void fillRect(int x,int y,int w,int h,uint16_t){
+      assert(x>=0&&x+w<=135&&y>=60&&y+h<=224);
+      bottom=std::max(bottom,y+h);
+    }
+  };
+  int lastBottom=0;
+  for(unsigned step=0;step<=1000;step++){
+    RestBounds bounds;
+    ClawdStoryRaster::Painter<RestBounds>(bounds,ClawdStory::Id::None,0).restTransition(step*.001f);
+    assert(bounds.bottom>=lastBottom);
+    lastBottom=bounds.bottom;
+  }
+  assert(lastBottom==224);
   unsigned frames=0;
-  const unsigned keyframes[]={5700,5800,4400,3800,6300,6000,4100,5700,3500,6500,3500,4300,5400};
+  const unsigned keyframes[]={5700,5800,4400,3800,6300,6000,4100,5700,3500,6500,3500,4300,5400,14200};
   static_assert(sizeof(keyframes)/sizeof(*keyframes)==ClawdStory::Count,"Capture every story");
   for(unsigned i=0;i<ClawdStory::Count;i++){
     const auto id=ClawdStory::Id(i);uint64_t first=0;unsigned changes=0;

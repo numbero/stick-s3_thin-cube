@@ -5,6 +5,8 @@
 #include "deep_sleep.h"
 #include "theme.h"
 #include "pet.h"
+#include "companion.h"
+#include "firefly.h"
 #include "motion.h"
 #include "wifi_prov.h"
 #include "ota.h"
@@ -17,6 +19,9 @@ extern const char* firmwareVersion();
 #include "device.h"
 #include "display_motion.h"
 #include "landscape_games.h"
+#include "deck_preview.h"
+#include "desk_clock_render.h"
+#include <esp_timer.h>
 #include "audio_input.h"
 #include "sound_effects.h"
 #include "ui_timing.h"
@@ -32,7 +37,6 @@ extern const char* firmwareVersion();
 #include "clawd_stories.h"
 #include "clawd_words_render.h"
 #include "clawd_words_font.h"
-#include "clawd_light_render.h"
 #include "clawd_sound_meter.h"
 #include <WiFi.h>
 #include <Preferences.h>
@@ -42,7 +46,7 @@ extern const char* firmwareVersion();
 #include <algorithm>
 
 namespace {
-void goWake(const char* why);
+void goWake(const char* why,bool natural=false);
 bool bootNoticeActive(){return otaBootNotice()!=OtaBootNotice::None;}
 LGFX_Sprite canvas(&M5.Display);
 LGFX_Sprite rotatedCanvas(&M5.Display);
@@ -51,6 +55,7 @@ uint8_t displayRotation = 0;
 void* canvasMemory=nullptr;
 void* rotationMemory=nullptr;
 LandscapeGames games;
+DeskClock::Motion clockPet;
 Exploration& exploration=games.exploration;
 StarCatch& catchStars=games.catchStars;
 LandscapeButton gameButton;
@@ -66,6 +71,10 @@ bool presented=false;
 bool wakeAConsumed=false;
 bool wakeBConsumed=false;
 ClawdStory::Policy stories;
+ClawdStory::Surprises surprises;
+Companion::Events companion;
+DeckPreview::Slide deckSlide;
+uint32_t storySeed=0;
 ClawdStory::Id storyDemoRequest=ClawdStory::Id::None;
 uint8_t storyDemoNext=0;
 uint32_t storyDemoRequestedAt=0,storyQuietAt=0,storyPokeAt=0,storyPortraitAt=0;
@@ -77,29 +86,14 @@ uint32_t transportHintUntil=0;
 bool s_debug=false;
 ClawdWords::Policy words;
 ClawdWords::Font wordsFont;
-ClawdLight::Policy light;
+ClawdPlay::Player play;
 ClawdSound::Meter soundMeter;
-bool physicalLightPoke=false;
-uint8_t lightDemoRequest=0;
+bool playRequested=false;
 ClawdWords::Event pendingWords=ClawdWords::Event::None;
 uint32_t pendingWordsAt=0;
 bool wordsGamePlayed=false,wordsCaught=false;
 ClawdWords::Gate wordsGate(uint32_t ms);
 ClawdSound::Gate soundMeterGate(uint32_t ms);
-float lightTilt(){
-  const auto in=motionDiag();
-  return ClawdLight::tiltDegrees(in.ax,in.ay,in.az);
-}
-bool startLight(uint32_t ms,const ClawdWords::Gate& gate,bool demo=false,bool direct=false){
-  if(!demo&&words.talking())return false;
-  if(!light.start(ms,gate,lightTilt(),demo,direct))return false;
-  powerSavePerformance();
-  soundMeter.reset();
-  if(direct)words.hide();
-  else words.say(ClawdLight::Invitation,ClawdLight::Later,ms,gate,true);
-  Serial.printf("[light] start %s %s\n",demo?"demo":"physical",ClawdLight::name(light.stage()));
-  return true;
-}
 void requestWords(ClawdWords::Event event,uint32_t ms){
   static const unsigned priority[]={0,6,2,3,1,4,5};
   if(ClawdWords::valid(event)&&(!ClawdWords::valid(pendingWords)||
@@ -366,7 +360,7 @@ void uiBegin(){
     Serial.printf("[games] memories left %s right %s\n",LandscapeGames::name(games.left),LandscapeGames::name(games.right));
   }
   soundMeter.reset();
-  light=ClawdLight::Policy();physicalLightPoke=false;lightDemoRequest=0;
+  play={};playRequested=false;
   wordsFont.begin(fonts::Font2.widthtbl,reinterpret_cast<const uint8_t* const*>(fonts::Font2.chartbl));
   words.begin();
   idlePower.activity(millis());
@@ -405,14 +399,13 @@ void uiSetOrientation(uint8_t requested,uint32_t ms){
   if(!rotatedCanvas.getBuffer()||critical)rotation.active=false;
 }
 bool uiRotationActive(){return rotation.active;}
-bool uiOrientationLocked(){return bootNoticeActive()||games.active()||light.locksOrientation();}
+bool uiOrientationLocked(){return bootNoticeActive()||games.active();}
 void uiReportTiming(){
   Serial.printf("[render] frames %u mean %uus max %uus rotation_frames %u rotation_max %uus skipped %u\n",unsigned(frameTiming.count),unsigned(frameTiming.count?frameTiming.totalUs/frameTiming.count:0),unsigned(frameTiming.maxUs),unsigned(frameTiming.rotatingCount),unsigned(frameTiming.rotatingMaxUs),unsigned(frameTiming.skipped));
   frameTiming=FrameTiming{};
   Serial.printf("[idle] age %us standby %d face_down %d screen_off %d bright %u codec_off %d dimmed %d mic_demand %d\n",unsigned(idlePower.elapsed(millis())/1000),standby,faceDownRest.active,screenOff,unsigned(M5.Display.getBrightness()),codecOff,idleDim.dimmed,deviceCaptureRequested());
-  Serial.printf("[story] active %s demo %d awake %us next %us budget %u\n",ClawdStory::name(stories.current()),stories.isDemo(),unsigned(stories.awakeMs()/1000),unsigned(stories.opportunityAt()/1000),stories.usedBudget());
+  Serial.printf("[story] active %s demo %d awake %us timer %us next %us\n",ClawdStory::name(stories.current()),stories.isDemo(),unsigned(stories.awakeMs()/1000),unsigned(stories.elapsedMs()/1000),unsigned(stories.opportunityAt()/1000));
   Serial.printf("[words] mode %s event %s demo %d revision %u\n",!words.visible()?"hidden":words.talking()?"talk":"thought",ClawdWords::name(words.event()),words.isPreview(),words.revision());
-  Serial.printf("[light] stage %s demo %d x %.1f hold %ums ready %d\n",ClawdLight::name(light.stage()),light.isDemo(),light.x(),unsigned(light.progress()*ClawdLight::Policy::HoldMs),light.ready(millis()));
   Serial.printf("[ambient] enabled %d capture %d ready %d level %.3f attention %.3f flinch %.3f samples %u\n",deviceLocalSound(),uiAmbientCaptureWanted(millis()),audioReady(),soundMeter.level(millis()),soundMeter.attention(millis()),soundMeter.flinch(millis()),soundMeter.samples());
 }
 
@@ -434,14 +427,12 @@ void uiUsbDebug(){
     }
     if(!strcmp(command,"power limit")){powerChargeUseLimit();Serial.println("[charge-limit] using limit");continue;}
 #endif
-    if(!strcmp(command,"light")||!strcmp(command,"light play")){lightDemoRequest=!strcmp(command,"light")?1:2;continue;}
-    if(!strcmp(command,"light stop")){light.cancel();words.hide();lightDemoRequest=0;Serial.println("[light] stopped");continue;}
     if(!strncmp(command,"words ",6)){
       const uint32_t now=millis();const auto gate=wordsGate(now);
       if(!strcmp(command+6,"stop")){words.stopPreview(now,esp_random());Serial.println("[words] preview stopped");continue;}
       const bool thinking=!strcmp(command+6,"think");
       const auto event=thinking||!strcmp(command+6,"talk")?ClawdWords::Event::Poke:ClawdWords::command(command+6);
-      light.cancel();lightDemoRequest=0;
+      play.playing=false;
       const bool accepted=words.preview(event,!thinking,now,gate);
       Serial.printf("[words] preview %s %s\n",command+6,accepted?"accepted":"unavailable: device busy");continue;
     }
@@ -581,7 +572,7 @@ void goRest(const char* why){
   // Stop capture/playback immediately without restarting the activity clock.
   soundCancel();audioTick(false);M5.Speaker.end();codecOff=false;
 }
-void goWake(const char* why){
+void goWake(const char* why,bool natural){
   faceDownRest.cancel();
   powerSavePerformance();
   standby=false;
@@ -589,6 +580,7 @@ void goWake(const char* why){
   idlePower.activity(millis());
   M5.Display.setBrightness(deviceBrightness());
   setPet(PET_WAKE, why);
+  if(natural)surprises.wake(millis());
   requestWords(ClawdWords::Event::Wake,millis());
   snprintf(echo, sizeof(echo), "wake");
   uiLog("wake: %s", why);
@@ -681,7 +673,7 @@ void uiTick(uint32_t ms){
     deepSleepCancel();
     idlePower.activity(ms);
     standby=false;
-    if(petState()==PET_SLEEP&&(button||(!faceDownRest.active&&devicePose()!=DevicePose::FaceDown)))goWake(button?"button":"motion");
+    if(petState()==PET_SLEEP&&(button||(!faceDownRest.active&&devicePose()!=DevicePose::FaceDown)))goWake(button?"button":"motion",true);
   }
   const bool special=connectionSetupActive()||provActive()||otaActive()||maintenanceActive()||maintenancePending()||devicePairWindow()||transportBusy()||gestures.switchReady||gestures.comboReady||s_debug;
   if(special)games.cancel();
@@ -690,7 +682,7 @@ void uiTick(uint32_t ms){
   if(restAction==FaceDownRestPolicy::Action::Sleep){
     goRest("face down standby");
   }else if(restAction==FaceDownRestPolicy::Action::Wake){
-    deepSleepCancel();goWake("face down lifted or interrupted");
+    deepSleepCancel();goWake("face down lifted or interrupted",true);
   }
 
   /* 配网 / OTA 期间接管屏幕与按键，暂停小爪的日常循环 */
@@ -716,12 +708,16 @@ void uiTick(uint32_t ms){
     return;
   }
 
+  // Clock hold is committed on release only. A full 3s hold still owns transport.
+  const bool clockHold=gameRotation==3&&ownedB.valid&&gestures.previousB&&!M5.BtnB.isPressed()&&
+    !gestures.combo&&!gestures.blocked&&!gestures.consumedB&&ms-gestures.bSince>=650&&ms-gestures.bSince<ButtonGestures::SwitchMs;
   const auto gesture=gestures.update(ms,M5.BtnA.isPressed(),M5.BtnB.isPressed(),M5.BtnB.wasClicked(),!transportBusy(),!deviceStreaming(),deviceWalkieKeysActive());
   // A alone in idle mode opens diagnostics; B/combo and live shortcuts retain priority.
   static bool debugHeld=false,debugBlocked=false;
   if(!M5.BtnA.isPressed()&&!M5.BtnA.wasClicked()){debugHeld=false;debugBlocked=false;}
   const bool deck=(deviceDisplayRotation()&1)&&!devicePairWindow();
-  if(!special)games.observe(deck?gameRotation:0);
+  const bool clockMode=deck&&gameRotation==3;
+  if(!special)games.observe(deck&&!clockMode?gameRotation:0);
   const auto gameAction=gameButton.update(ms,M5.BtnA.isPressed(),M5.BtnA.wasClicked(),games.active(),
     deck&&!uiRotationActive()&&!special&&!debugHeld&&ownedA.valid,
     gestures.suppressA||devicePairWindow()||transportBusy()||(deck&&!ownedA.valid)||wakeAConsumed,true);
@@ -729,13 +725,16 @@ void uiTick(uint32_t ms){
   if(M5.BtnA.isPressed()&&M5.BtnA.pressedFor(1200)&&!deck&&!ownedA.landscape&&!debugHeld&&!debugBlocked&&!games.active()&&!gameButton.blocked){
     debugHeld=true;s_debug=!s_debug;goWake("diagnostics");idlePower.activity(ms);
   }
-  if(gesture==ButtonGestures::Action::Mute&&!devicePairWindow()){
+  if(clockMode&&!special&&!wakeBConsumed&&ownedB.valid&&(clockHold||gesture==ButtonGestures::Action::Mute)){
+    clockPet.button(ms,clockHold?'Q':'B',esp_random());
+  }else if(gesture==ButtonGestures::Action::Mute&&!devicePairWindow()){
     if(ownedB.landscape||deck){
       if(ownedB.valid&&!wakeBConsumed&&!uiRotationActive()&&!special){
+        deckSlide.start(games.selected,gameRotation,ms);
         games.next(gameRotation);idlePower.activity(ms);
         uiLog("game %s",LandscapeGames::name(games.selected));
       }
-    }else if(!wakeBConsumed){deviceToggleMute();uiLog(deviceMuted()?"mic muted":"mic unmuted");}
+    }else if(!wakeBConsumed){deviceToggleMute();petGlanceAtB(ms);uiLog(deviceMuted()?"mic muted":"mic unmuted");}
   }
   if(devicePairWindow()){
     if(M5.BtnA.wasClicked()&&!gestures.suppressA)deviceRefreshPairing();
@@ -752,7 +751,8 @@ void uiTick(uint32_t ms){
   if(devicePairWindow()||transportBusy()||gestures.switchReady||gestures.comboReady)games.cancel();
   if(deck&&!landscapeVisible)goWake("landscape");
   landscapeVisible=deck;
-  if(deck&&!special){
+  if(clockMode&&!special&&gameAction==LandscapeButton::Action::Enter)clockPet.button(ms,'A',esp_random());
+  if(deck&&!clockMode&&!special){
     const MotionDiag input=motionDiag();
     const bool healthy=motionActivityHealthy(ms);
     const bool mazeInput=games.selected==LandscapeGames::Scene::Maze;
@@ -807,7 +807,7 @@ void uiTick(uint32_t ms){
     }
   } else if (ev == MEV_PICKUP && !faceDownRest.active){
     requestWords(ClawdWords::Event::Pickup,ms);
-    if (petState() == PET_SLEEP) goWake("picked up");
+    if (petState() == PET_SLEEP) goWake("picked up",true);
     else if (petState() == PET_IDLE) setPet(PET_CURIOUS, "moved");
   }
 
@@ -816,8 +816,12 @@ void uiTick(uint32_t ms){
   // undo automatic standby on every tick when voice input is disabled.
   if (M5.BtnA.wasClicked() && !wakeAConsumed && !gestures.suppressA && !gameButton.blocked && !debugHeld && !s_debug && !deviceStreaming() && !deck){
     idlePower.activity(ms);
-    if (petState() == PET_SLEEP) goWake("btn.A");
-    else { petPoke();soundRequest(SoundCue::Poke);physicalLightPoke=true;requestWords(ClawdWords::Event::Poke,ms); s_stateAt = ms; storyPoked=true;storyPokeAt=ms;snprintf(echo, sizeof(echo), "poke"); uiLog("poke"); }
+    if (petState() == PET_SLEEP) goWake("btn.A",true);
+    else {
+      playRequested=true;
+      storyPoked=true;storyPokeAt=ms;
+      snprintf(echo,sizeof(echo),"poke");
+    }
   }
   if(s_debug&&M5.BtnA.wasClicked()&&!debugHeld&&!gestures.suppressA&&!deviceStreaming()&&!transportBusy()){
     storyDemoRequest=ClawdStory::Id(storyDemoNext);storyDemoRequestedAt=ms;
@@ -837,7 +841,7 @@ void uiTick(uint32_t ms){
   if (petState() == PET_EXCITED && inState > 2600) setPet(PET_IDLE, "timeout");
 
   /* ---- Clawd 的视觉睡眠先出现；息屏待机由独立的 5 分钟期限控制 ---- */
-  if (!games.active() && petState() != PET_SLEEP && petIdleSleepDue(ms,idlePower.lastActivity,motionStillSec(ms),deviceStreaming(),deviceInverted(),devicePairWindow())) goSleep("still 30s");
+  if (!clockMode && !games.active() && petState() != PET_SLEEP && petIdleSleepDue(ms,idlePower.lastActivity,motionStillSec(ms),deviceStreaming(),deviceInverted(),devicePairWindow())) goSleep("still 30s");
 
   /* BtnA 长按：切到诊断页（IMU 数据与事件计数），再长按回主界面 */
   if (petState()==PET_IDLE && s_chgShown && !deviceStreaming())setPet(PET_CHARGING,"charging");
@@ -858,7 +862,9 @@ void uiTick(uint32_t ms){
 
 bool uiScreenOff(){return screenOff;}
 void uiStoriesTick(uint32_t ms){
-  if(powerCalibrationOwnsUI())return;
+  if(powerCalibrationOwnsUI()){
+    stories.cancel(esp_random());surprises={};playRequested=false;return;
+  }
   static bool known=false,lastCharging=false,lastConnected=false,lastTakeover=false;
   static int lastPowerSource=-1;
   static PetState lastState=PET_IDLE;
@@ -869,16 +875,29 @@ void uiStoriesTick(uint32_t ms){
   const bool disconnected=known&&lastConnected&&!connected;
   const bool busy=bootNoticeActive()||connectionSetupActive()||provActive()||otaActive()||maintenanceActive()||maintenancePending()||transportBusy()||devicePairWindow()||games.active()||
     connectionSetupActive()||deviceStreaming()||deviceHeld()||uiRotationActive()||gestures.switchReady||gestures.comboReady||
-    (transportHintUntil&&int32_t(transportHintUntil-ms)>0)||light.active();
-  const bool takeover=busy||s_debug;
+    (transportHintUntil&&int32_t(transportHintUntil-ms)>0)||(play.playing&&!playRequested);
+  const bool takeover=busy||s_debug||deviceVoicePreparing()||deviceInverted()||
+    devicePoseCandidate()==DevicePose::Inverted||faceDownRest.active||
+    devicePose()==DevicePose::FaceDown||devicePoseCandidate()==DevicePose::FaceDown;
   if(!known||changing||connectionChanged||storyButton||storyMotion||takeover||lastTakeover!=takeover)storyQuietAt=ms;
   ClawdStory::Inputs in;
   const bool portrait=W==135&&displayRotation==0&&rotation.target==0&&!rotation.active;
   in.awake=petState()!=PET_SLEEP&&!screenOff;
   in.home=portrait&&!s_debug&&(petState()==PET_IDLE||petState()==PET_CHARGING);
-  in.takeover=takeover;
+  companion.update(ms,connected,in.awake&&portrait&&!takeover&&!powerCalibrationOwnsUI()&&
+    !deviceVoicePreparing()&&!deviceInverted()&&!storyButton&&!storyStrongMotion&&
+    (in.home||petState()==PET_CURIOUS),powerSource,powerBatteryLevel(ms),s_chgShown);
+  in.takeover=takeover||companion.active!=Companion::Reaction::None;
   in.motionHealthy=motionActivityHealthy(ms);
-  in.interrupt=storyButton||storyMotion||changing||disconnected;
+  in.source=powerSource;
+  in.sleepingHome=portrait&&petState()==PET_SLEEP&&!s_debug;
+  in.interactive=in.awake&&portrait&&petState()!=PET_DIZZY;
+  in.interrupt=storyButton||storyMotion||disconnected;
+  // A normal wake gets a single draw after standing up. Release clicks of a
+  // wake gesture never become a second, independent short-A attempt.
+  in.trigger=surprises.poll(ms,playRequested,in.interactive&&!in.takeover&&in.motionHealthy,
+    !in.interrupt&&!gestures.suppressA,esp_random());
+  if(storyStrongMotion||disconnected)in.trigger=ClawdStory::Trigger::Timer;
   // A diagnostic clip survives charger termination pulses at full battery;
   // unplugging/changing input or losing trustworthy power data still cancels.
   in.manualInterrupt=storyButton||storyStrongMotion||disconnected||(known&&lastPowerSource!=powerSource);
@@ -893,16 +912,25 @@ void uiStoriesTick(uint32_t ms){
   const auto previous=stories.current();const bool wasDemo=stories.isDemo();
   const auto event=stories.update(ms,in,esp_random());
   if(event==ClawdStory::Event::Started){
+    if(in.trigger==ClawdStory::Trigger::Tap){
+      playRequested=false;
+      soundRequest(SoundCue::Poke);
+    }
+    storySeed=esp_random();
     // Story admission happens after uiPowerTick; restore before its first frame.
     powerSavePerformance();
     idleDim.update(ms,idlePower.elapsed(ms),deviceBrightness(),false,false);
     M5.Display.setBrightness(deviceBrightness());
-    Serial.printf("[story] start %s auto\n",ClawdStory::name(stories.current()));
+    if(stories.deskShow())screenOff=false;
+    const char* reason=in.trigger==ClawdStory::Trigger::Tap?"tap":
+      in.trigger==ClawdStory::Trigger::Wake?"wake":stories.deskShow()?"desk":"battery";
+    Serial.printf("[story] start %s %s\n",ClawdStory::name(stories.current()),reason);
   }
   else if(event!=ClawdStory::Event::None)Serial.printf("[story] %s %s %s\n",event==ClawdStory::Event::Finished?"finish":"cancel",ClawdStory::name(previous),wasDemo?"demo":"auto");
   if(ClawdStory::valid(storyDemoRequest)){
     if(petStateElapsed(ms,storyDemoRequestedAt)>2000||busy||!s_debug){Serial.println("[story] preview rejected");storyDemoRequest=ClawdStory::Id::None;}
     else if(in.manualSafe&&stories.startDemo(storyDemoRequest,ms,in,esp_random())){
+      storySeed=esp_random();
       Serial.printf("[story] start %s demo\n",ClawdStory::name(storyDemoRequest));storyDemoRequest=ClawdStory::Id::None;
     }
   }
@@ -927,7 +955,7 @@ ClawdWords::Gate wordsGate(uint32_t ms){
 }
 ClawdSound::Gate soundMeterGate(uint32_t ms){
   ClawdSound::Gate gate;gate.home=wordsGate(ms);
-  gate.enabled=deviceLocalSound();gate.light=light.active()||physicalLightPoke||lightDemoRequest;
+  gate.enabled=deviceLocalSound();
   gate.cue=soundSuppressListening(ms);
   return gate;
 }
@@ -942,32 +970,23 @@ void uiWordsTick(uint32_t ms){
   const int source=powerInputSource(ms);
   if(previousSource==0&&source==1)requestWords(ClawdWords::Event::Charge,ms);
   previousSource=source;
-  const auto gate=wordsGate(ms);
+  auto gate=wordsGate(ms);
+  // Reactions borrow the caption, without changing ambient microphone demand.
+  gate.story=gate.story||companion.active!=Companion::Reaction::None;
   if(gate.voice||gate.preparing||gate.inverted||gate.setup||gate.operation)wordsGamePlayed=wordsCaught=false;
   auto event=petStateElapsed(ms,pendingWordsAt)<=750?pendingWords:ClawdWords::Event::None;
   const auto before=words.revision();
-  auto lightGate=gate;
-  lightGate.gesture=gate.gesture||(M5.BtnA.isPressed()&&M5.BtnA.pressedFor(350));
-  if(lightDemoRequest){
-    const bool accepted=startLight(ms,lightGate,true,lightDemoRequest==2);
-    Serial.printf("[light] preview %s\n",accepted?"accepted":"unavailable: device busy");lightDemoRequest=0;
+  play.update(ms,gate);
+  if(playRequested){
+    playRequested=false;
+    if(play.press(ms,esp_random(),gate,words)){
+      powerSavePerformance();
+      soundRequest(SoundCue::Poke);
+      event=ClawdWords::Event::None;
+      uiLog("play %s",ClawdPlay::script(play.current).mood);
+    }
   }
-  if(physicalLightPoke&&lightGate.allowed()){
-    if(light.active()){if(light.tease(ms))Serial.println("[light] teased");event=ClawdWords::Event::None;}
-    else if(startLight(ms,lightGate))event=ClawdWords::Event::None;
-  }
-  physicalLightPoke=false;
-  const auto oldStage=light.stage();
-  const auto outcome=light.active()?light.update(ms,lightGate,lightTilt(),motionDiag().dev>.25f):ClawdLight::Event::None;
-  if(light.stage()!=oldStage)Serial.printf("[light] %s -> %s\n",ClawdLight::name(oldStage),ClawdLight::name(light.stage()));
-  if(outcome==ClawdLight::Event::Stored||outcome==ClawdLight::Event::Missed){
-    const bool caught=outcome==ClawdLight::Event::Stored;
-    words.say(caught?ClawdLight::Caught:ClawdLight::Missed,caught?ClawdLight::Trusted:ClawdLight::Later,ms,gate,true);
-    if(caught){petPoke();s_stateAt=ms;}else petBlinkNow();
-    Serial.printf("[light] %s %s\n",caught?"caught":"missed",light.isDemo()?"demo":"physical");event=ClawdWords::Event::None;
-  }else if(outcome==ClawdLight::Event::Cancelled){words.hide();event=ClawdWords::Event::None;Serial.println("[light] cancelled: priority or sensor");}
-  if(light.drawingLight())words.hide();
-  else if(!light.folding())words.update(ms,gate,light.active()?ClawdWords::Event::None:event,esp_random());
+  words.update(ms,gate,event,esp_random());
   pendingWords=ClawdWords::Event::None;
   if(words.visible()&&before!=words.revision())Serial.printf("[words] %s %s: %s / %s\n",
     words.talking()?"say":"think",ClawdWords::name(words.event()),words.text().line[0],words.text().line[1]);
@@ -1002,7 +1021,9 @@ void uiPowerTick(uint32_t ms,bool bootVerified){
   const bool busy=bootNoticeActive()||connectionSetupActive()||provActive()||otaActive()||maintenanceActive()||maintenancePending()||transportBusy()||devicePairWindow()||
     connectionSetupActive()||games.active()||deviceStreaming()||deviceVoicePreparing()||s_debug||uiRotationActive()||gestures.switchReady||gestures.comboReady;
   // Broken/stale IMU input cannot be interpreted as prolonged inactivity.
-  const bool blocked=busy||!motionActivityHealthy(ms);
+  const bool poweredClock=deviceDisplayRotation()==3&&powerInputSource(ms)==1&&!faceDownRest.active&&
+    devicePose()!=DevicePose::FaceDown&&devicePoseCandidate()!=DevicePose::FaceDown;
+  const bool blocked=busy||!motionActivityHealthy(ms)||poweredClock;
   // Commands may start a protected task after uiTick in the same main loop.
   if(blocked){
     const bool wasResting=faceDownRest.active;faceDownRest.cancel();
@@ -1034,14 +1055,17 @@ void uiPowerTick(uint32_t ms,bool bootVerified){
     }
   }
   const bool resting=standby||faceDownRest.active;
-  const bool settled=petState()==PET_SLEEP&&!busy&&(resting||petStateElapsed(ms,s_stateAt)>=1200);
+  // A desk performance borrows only the panel. The sleeping device keeps its
+  // microphone parked and all user activity, standby and shutdown clocks intact.
+  const bool desk=stories.deskShow()&&powerInputSource(ms)==1&&!faceDownRest.active;
+  const bool settled=!desk&&petState()==PET_SLEEP&&!busy&&(resting||petStateElapsed(ms,s_stateAt)>=1200);
   const bool blank=resting&&settled;
   const bool dimEligible=!blocked&&petState()!=PET_SLEEP&&!deviceInverted()&&
     devicePoseCandidate()!=DevicePose::Inverted&&!deviceVoicePreparing()&&!soundPlaying()&&!stories.playing()&&
     !(transportHintUntil&&int32_t(transportHintUntil-ms)>0);
   const uint8_t awakeBrightness=idleDim.update(ms,idlePower.elapsed(ms),deviceBrightness(),
     powerInputSource(ms)==0,dimEligible);
-  const uint8_t brightness=blank?0:petState()==PET_SLEEP&&!busy?BRIGHT_ASLEEP:awakeBrightness;
+  const uint8_t brightness=blank?0:petState()==PET_SLEEP&&!busy&&!desk?BRIGHT_ASLEEP:awakeBrightness;
   if(M5.Display.getBrightness()!=brightness)M5.Display.setBrightness(brightness);
   if(blank!=screenOff){screenOff=blank;Serial.printf("[idle] screen %s inactive %us\n",screenOff?"off":"on",unsigned(idlePower.elapsed(ms)/1000));}
   // Intentional on-demand standby may park the codec while the pet is awake.
@@ -1054,7 +1078,7 @@ void uiPowerTick(uint32_t ms,bool bootVerified){
   }
   // Local RMS capture remains continuous at 160MHz. Voice/game/rotation/setup
   // retain full performance; the home profile never slows BLE or IMU input.
-  const bool home=bootVerified&&dimEligible&&!light.active()&&!landscapeVisible&&
+  const bool home=bootVerified&&dimEligible&&companion.active==Companion::Reaction::None&&!play.playing&&!landscapeVisible&&
     W==135&&displayRotation==0&&rotation.target==0&&
     (petState()==PET_IDLE||petState()==PET_CHARGING);
   powerSaveTick(bootVerified&&settled&&!soundPlaying(),home);
@@ -1296,6 +1320,23 @@ void drawGameFooter(uint32_t ms){
   for(unsigned i=0;i<4;i++)canvas.fillRect(214+i*5,126,3,i+1==unsigned(scene)?5:2,i+1==unsigned(scene)?C::glow:C::dim2);
 }
 
+static void renderDeck(uint32_t ms,LandscapeGames::Scene scene){
+  canvas.fillSprite(C::screen);
+  pixelText("CLAWD // DECK",8,6,C::ink);
+  drawStatusIcons(W-8-BATTERY_W-6-UIStatus::Width,4,ms);
+  drawBattery(W-8-BATTERY_W,3);
+  canvas.drawFastHLine(8,19,224,C::dim2);
+  const int offset=deckSlide.offset(ms);
+  const auto draw=[&](LandscapeGames::Scene id,int x){
+    const uint32_t tick=id==games.paused?games.clock:ms;
+    DeckPreview::card(canvas,[](const char* s,int a,int b,uint16_t ink){pixelText(s,a,b,ink);},
+      {C::ink,C::glow,C::dim,C::dim2,C::ok},id,games.paused,tick,x);
+  };
+  if(offset)draw(deckSlide.previous,offset-deckSlide.direction*240);
+  draw(scene,offset);
+  drawGameFooter(ms);present(ms);
+}
+
 void renderExploration(uint32_t ms){
   canvas.fillSprite(C::screen);
   auto text=[&](const char* s,int x,int y,uint16_t color){
@@ -1501,6 +1542,53 @@ void renderBootNotice(uint32_t ms){
   present(ms);
 }
 
+static void drawReaction(uint32_t ms){
+  const bool search=companion.active==Companion::Reaction::Search;
+  const uint32_t age=companion.age(ms);
+  clawdReactionDraw(canvas,search,age);
+  if(search&&age>=380){
+    const int size=age<510?1:2;
+    pixelText("?",99-3*size+int(2*sinf(age*.002f)),54-4*size+int(2*sinf(age*.0033f)),C::glow,size);
+  }else if(!search&&age<1350){
+    const int y=48-int(9*sinf(std::min(age,480u)*.006545f));
+    pixelText("!",96,y,C::ok,2);
+    if(age<750){canvas.fillRect(89,y-1,2,2,C::ok);canvas.fillRect(111,y+3,2,2,C::ok);}
+  }
+}
+
+static void drawChargeParticles(uint32_t ms){
+  const uint32_t tick=ms%4400;
+  for(int i=0;i<3;i++){
+    const int age=int(tick)-350*i;
+    if(age<0||age>1250)continue;
+    const float u=age/1250.f;
+    // Pass between the title and live sound trace, then curve toward the head.
+    const int y=10+int(67*u);
+    const int x=46+21*Companion::smooth(u/.23f)+23*Companion::smooth((u-.53f)/.47f);
+    if(y>=19&&y<=22)continue;
+    canvas.fillRect(x-1,y,3,1,C::ok);canvas.fillRect(x,y-1,1,3,C::ok);
+  }
+}
+
+static void drawSwitchProgress(uint32_t elapsed){
+  const bool ready=elapsed==ButtonGestures::SwitchMs;
+  const auto current=transportMode();
+  const auto target=connectionHintMode(current,true,false,current);
+  const char* label=target==TransportMode::BLE?"Bluetooth":"Wi-Fi";
+  const char* prompt=ready?"release B":target==TransportMode::BLE?"hold B > Bluetooth":"hold B > Wi-Fi";
+  pixelText(prompt,(W-int(strlen(prompt))*6)/2,169,ready?C::ok:C::glow);
+  constexpr int segments=19;
+  const int filled=elapsed*segments/ButtonGestures::SwitchMs;
+  for(int i=0;i<segments;i++)
+    canvas.fillRect(11+i*6,184,4,5,i<filled?(ready?C::ok:C::ink):C::dim2);
+  if(ready)pixelText(label,(W-int(strlen(label))*6)/2,195,C::ok);
+}
+
+static void drawKeyHint(const char* label,int x,bool held){
+  if(held)canvas.fillRect(x-2,228,int(strlen(label))*6+3,11,C::glow);
+  pixelText(label,x,230,held?C::screen:C::ink);
+}
+
 void uiDraw(uint32_t ms){
   prepareCanvas(ms);
   const auto voice=deviceVoiceStatus(ms);
@@ -1531,7 +1619,13 @@ void uiDraw(uint32_t ms){
   if (provActive()&&!gestures.switchReady&&!transportBusy()){ renderProv(ms); return; }
   if (otaActive()){ renderOta(ms); return; }
   if(maintenanceActive()||maintenancePending()){renderMaintenance(ms);return;}
-  if(gestures.switchReady||gestures.comboReady||transportBusy()||(transportHintUntil&&int32_t(transportHintUntil-ms)>0)){
+  const uint32_t stateAge=petStateElapsed(ms,s_stateAt);
+  const float storyRest=stories.restFraction(ms);
+  const bool resting=storyRest>=0||(!stories.playing()&&Companion::reserveCaption(petState()==PET_SLEEP,petState()==PET_WAKE,stateAge,voice.streaming));
+  const uint32_t switchProgress=!resting&&W==135&&!provActive()&&!devicePairWindow()&&!s_debug&&
+    !voice.streaming&&!powerCalibrationOwnsUI()&&!stories.playing()
+    ?gestures.switchProgressMs(ms):0;
+  if((gestures.switchReady&&!switchProgress)||gestures.comboReady||transportBusy()||(transportHintUntil&&int32_t(transportHintUntil-ms)>0)){
     canvas.fillSprite(C::screen);const bool shortLayout=H==135;putCenter("ThinCube",shortLayout?6:12,C::ink);
     const bool switching=transportBusy();
     putCenter(switching?"SWITCHING":gestures.comboReady?"RE-PAIR":"CONNECTION",shortLayout?35:55,C::glow);
@@ -1560,7 +1654,26 @@ void uiDraw(uint32_t ms){
   }
   if (s_debug&&!stories.isDemo()){ renderDebug(ms); return; }
   if(W==240){
+    if(canvasRotation(ms)==3){
+      canvas.fillSprite(C::screen);
+      DeskClock::Reading time;
+      if(DeskClock::wall().read(esp_timer_get_time()/1000,time)){
+        clockPet.tick(ms,time,esp_random());
+        DeskClock::render(canvas,[](const char* s,int x,int y,uint16_t color){pixelText(s,x,y,color);},
+          {C::screen,C::ink,C::glow,C::dim,C::dim2,C::body,C::eye,C::err,
+           rgb565(255,180,15),rgb565(255,227,168),rgb565(191,139,59)},time,clockPet,ms);
+      }else{
+        pixelText("CLAWD // CLOCK",10,7,C::ink);
+        pixelText("--:--",60,35,C::ink,4);
+        pixelText("> waiting for Mac time...",12,102,C::glow);
+      }
+      drawBattery(W-8-BATTERY_W,3);
+      present(ms);return;
+    }
     const auto scene=games.scene(canvasRotation(ms));
+    if(games.phase==LandscapeGames::Phase::Select&&petState()!=PET_SLEEP&&!deviceStreaming()&&LandscapeGames::valid(scene)){
+      renderDeck(ms,scene);return;
+    }
     if(scene==LandscapeGames::Scene::Catch)renderStarCatch(ms);
     else if(scene==LandscapeGames::Scene::Maze)renderStarMaze(ms);
     else if(scene==LandscapeGames::Scene::Launch)renderTelekineticLaunch(ms);
@@ -1574,52 +1687,82 @@ void uiDraw(uint32_t ms){
   rule(20);
   const bool live=deviceStreaming();
   const bool asleep = (petState() == PET_SLEEP);
-  pixelText(live?"VOICE":"CLAWD",PAD,27,C::ink,2);
-  pixelText(powerCalibrationOwnsUI()?powerCalibrationLabel():stateName(petState()),PAD,48,asleep?C::dim:petState()==PET_UPSET?C::err:C::dim);
-  if(!live&&!asleep&&!stories.playing()&&!powerCalibrationOwnsUI())ClawdSound::draw(canvas,soundMeter,ms,
+  const bool reacting=companion.active!=Companion::Reaction::None&&!live&&!resting&&
+    !switchProgress&&!stories.playing()&&!play.playing&&!powerCalibrationOwnsUI();
+  const bool searching=reacting&&companion.active==Companion::Reaction::Search;
+  const bool audioHint=!live&&!resting&&!reacting&&!stories.playing()&&deviceInverted()&&
+    !powerCalibrationOwnsUI()&&!voice.muted&&voice.allowed&&voice.connected&&voice.calibrated&&!voice.audioReady;
+  const bool firefly=stories.current()==ClawdStory::Id::Firefly;
+  const bool particles=s_chgShown&&!live&&!resting&&!reacting&&!stories.playing()&&
+    petState()==PET_CHARGING&&!switchProgress&&!powerCalibrationOwnsUI();
+  pixelText(live||audioHint?"VOICE":"CLAWD",PAD,27,C::ink,2);
+  static float level=0;
+  const float input=live?std::max(0.f,std::min(1.f,deviceLevel())):0;
+  level=live?level+(input-level)*(input>level?.65f:.18f):0;
+  const bool playing=play.playing&&words.talking()&&!live&&!resting&&!switchProgress&&!stories.playing();
+  const char* status=playing?ClawdPlay::script(play.current).mood:audioHint?"check audio":live?(level>.08f?"speaking":"listening"):searching?"searching":
+    reacting?"excited":firefly?"curious":stories.playing()?"story":stateName(petState());
+  pixelText(powerCalibrationOwnsUI()?powerCalibrationLabel():status,PAD,48,asleep?C::dim:petState()==PET_UPSET?C::err:C::dim);
+  if(!live&&!resting&&!reacting&&!stories.playing()&&!powerCalibrationOwnsUI())ClawdSound::draw(canvas,soundMeter,ms,
     uiAmbientCaptureWanted(ms)&&audioReady(),C::ink,C::glow,C::dim2);
   if(stories.playing()){
-    clawdStoryDraw(canvas,stories.current(),stories.elapsed(ms));
+    if(storyRest>=0)clawdRestDraw(canvas,storyRest);
+    else clawdStoryDraw(canvas,stories.current(),stories.elapsed(ms),storySeed);
     if(stories.isDemo()){char label[16];snprintf(label,sizeof(label),"DEMO %u/%u",unsigned(stories.current())+1,ClawdStory::Count);pixelText(label,W-PAD-int(strlen(label))*6,48,C::dim);}
+  }else if(playing){
+    clawdPlayDraw(canvas,play.current,play.elapsed(ms));
+  }else if(reacting){
+    drawReaction(ms);
   }else{
+    if(particles)drawChargeParticles(ms);
+    const auto imu=motionDiag();
+    const float sign=displayRotation==2?-1.f:1.f;
+    const float factor=motionActivityHealthy(ms)&&imu.gRef>.01f?sign/imu.gRef:0;
+    petTilt(-imu.ax*factor*2,-imu.az*fabsf(factor)*.8f);
     petSetScale(1.55f);
     const bool expressive=words.visible()&&!live&&!asleep;
-    const bool watching=light.drawingLight()&&!live&&!asleep;
-    const float attention=watching?(light.x()-67.5f)/40:expressive&&!words.talking()?-.4f:0;
-    petDraw(&canvas,77,ms,-1,attention,
-      expressive&&words.talking()&&!light.folding(),words.entry(ms),watching?light.reach(ms):0,
+    const float attention=expressive&&!words.talking()?-.4f:0;
+    petDraw(&canvas,77,ms,-1,attention,expressive&&words.talking(),words.entry(ms),
       soundMeter.attention(ms),soundMeter.flinch(ms));
   }
   if(live){
     // The large meter shows microphone level; the small status wave is static.
-    const float level=std::max(0.f,std::min(1.f,deviceLevel()));
     for(int i=0;i<15;i++){
       const int shape=3+((i*7+3)%11);
       const int h=2+int(shape*level*1.6f);
       canvas.fillRect(9+i*8,183-h/2,3,h,C::ink);
     }
   }else{
-    if(light.drawingLight()&&!asleep&&!stories.playing()){
-      ClawdLight::draw(canvas,[](const char* value,int y,uint16_t ink){wordsFont.draw(canvas,value,ClawdWords::Layout::textX(wordsFont.width(value)),y,ink);},
-        light,ms,C::ink,C::glow,C::dim2);
-    }else if(words.visible()&&!asleep&&!stories.playing()){
-      if(light.folding()){
-        const int height=std::max(1,int(lroundf(39*(1-light.fraction(ms)))));
-        canvas.setClipRect(4,166+(39-height)/2,127,height);
+    if(switchProgress){
+      drawSwitchProgress(switchProgress);
+    }else if(resting){
+      if(asleep&&storyRest<0&&stateAge>=1100){
+        for(int i=0;i<3;i++)pixelText("z",85+i*10,125-i*10,C::dim);
       }
+    }else if(audioHint){
+      pixelText("check Mac audio",22,176,C::warn);
+    }else if(reacting||firefly){
+      const char* text=firefly?Firefly::words(stories.elapsed(ms)):
+        searching?(companion.age(ms)<480?"":"where are you?"):
+        companion.active==Companion::Reaction::Full?"fully charged!":"welcome back!";
+      pixelText(text,(W-int(strlen(text))*6)/2,176,C::ink);
+    }else if(words.visible()&&!asleep&&!stories.playing()){
       ClawdWords::draw(canvas,[](const char* value,int x,int y,uint16_t ink){wordsFont.draw(canvas,value,x,y,ink);},
         [](const char* value){return wordsFont.width(value);},
         words,ms,C::ink,rgb565(183,133,48),C::screen);
-      if(light.folding())canvas.clearClipRect();
     }else{
-      const char* s=thought();pixelText(s,(W-int(strlen(s))*6)/2,176,C::ink);
+      const char* s=stories.playing()?ClawdStory::name(stories.current()):thought();pixelText(s,(W-int(strlen(s))*6)/2,176,C::ink);
     }
   }
-  const char* caption=connectionCaption(ms);
-  pixelText(caption,PAD,live?201:209,UIStatus::voiceIcon(deviceVoiceStatus(ms))==UIStatus::VoiceIcon::Warning?C::warn:deviceMuted()?C::err:C::ok);
+  const char* caption=live?"voice on":connectionCaption(ms);
+  if(!resting&&!(asleep&&stories.playing())){
+    const auto color=UIStatus::voiceIcon(voice)==UIStatus::VoiceIcon::Warning?C::warn:voice.muted?C::err:C::ok;
+    pixelText(caption,PAD,live?201:209,color);
+  }
   rule(224);
-  pixelText(live?"A:KEY":asleep?"A:WAKE":light.playing()?"A:TEASE":"A:PLAY",PAD,230,C::ink);
-  const char* bHint=deviceWalkieKeysActive()?"B:KEY":"B:MUTE";
-  pixelText(bHint,W-PAD-int(strlen(bHint))*6,230,C::ink);
+  const auto keys=UIStatus::portraitKeys(live,deviceWalkieKeysActive(),voice.muted,asleep,
+    deviceHeldA(),deviceHeldB());
+  drawKeyHint(keys.a,PAD,keys.highlightA);
+  drawKeyHint(keys.b,W-PAD-int(strlen(keys.b))*6,keys.highlightB);
   present(ms);
 }

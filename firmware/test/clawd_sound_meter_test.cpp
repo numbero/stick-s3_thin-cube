@@ -50,7 +50,7 @@ int main(){
       &ClawdWords::Gate::rotation,&ClawdWords::Gate::game,&ClawdWords::Gate::setup,&ClawdWords::Gate::operation,&ClawdWords::Gate::gesture,&ClawdWords::Gate::story};
     for(auto member:busy){auto blocked=g;blocked.home.*member=true;assert(!blocked.captureWanted());blocked.home.*member=false;assert(blocked.captureWanted());}
     for(auto member:{&ClawdWords::Gate::awake,&ClawdWords::Gate::portrait,&ClawdWords::Gate::healthy}){auto blocked=g;blocked.home.*member=false;assert(!blocked.captureWanted());}
-    auto off=g;off.enabled=false;assert(!off.captureWanted());off=g;off.light=true;assert(!off.captureWanted());off=g;off.cue=true;assert(!off.captureWanted());
+    auto off=g;off.enabled=false;assert(!off.captureWanted());off=g;off.cue=true;assert(!off.captureWanted());
     Meter m;feed(m,0,500,.03f);assert(m.level(500)>0);m.reset();assert(m.level(501)==0&&m.flinch(501)==0);
     feed(m,600,1000,.003f);assert(m.level(1000)>.2f); // Every automatic resume is live again.
     VoiceState v;assert(v.captureWanted(false,g.captureWanted()));v.localSound=false;assert(!v.captureWanted(false,true));

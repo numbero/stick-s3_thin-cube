@@ -1,30 +1,30 @@
 #include "../src/clawd_story_policy.h"
 #include "../src/idle_power.h"
+#include <initializer_list>
 #include <assert.h>
 #include <stdio.h>
-#include <vector>
 using namespace ClawdStory;
 Inputs safe(){Inputs in;in.awake=true;in.home=true;in.takeover=false;in.motionHealthy=true;
-  in.manualSafe=true;in.battery=80;in.quietMs=13000;in.stableMs=4000;in.sleepRemainingMs=17000;return in;}
+  in.manualSafe=true;in.battery=80;in.quietMs=13000;in.stableMs=4000;in.sleepRemainingMs=21000;return in;}
 int main(){
   {
     // Diagnostic A must reach every story exactly once, then wrap, while old
     // USB numbers retain their identity and invalid input cannot start a clip.
-    assert(Count==13);assert(demoCommand("1")==Id::Repair);assert(demoCommand("5")==Id::Hole);
+    assert(Count==14);assert(demoCommand("1")==Id::Repair);assert(demoCommand("5")==Id::Hole);
     assert(demoCommand("10")==Id::Garden);assert(demoCommand("13")==Id::Portal);
-    for(const char* text:{"","0","14","255","-1","1x","1 2","stop"})assert(demoCommand(text)==Id::None);
+    for(const char* text:{"","0","15","255","-1","1x","1 2","stop"})assert(demoCommand(text)==Id::None);
     Id cursor=Id::Repair;bool seen[Count]={};unsigned common=0,special=0;
     for(unsigned i=0;i<Count;i++){
       assert(valid(cursor)&&!seen[unsigned(cursor)]);seen[unsigned(cursor)]=true;
       if(rare(cursor))special++;else common++;
       cursor=demoNext(cursor);
     }
-    assert(cursor==Id::Repair&&common==8&&special==5);
+    assert(cursor==Id::Repair&&common==9&&special==5);
     assert(!valid(Id::Count)&&!valid(Id::None));
   }
   {
-    Policy p;p.begin(500,0);assert(p.opportunityAt()==20*Policy::Minute);
-    p.begin(500,20*Policy::Minute);assert(p.opportunityAt()==40*Policy::Minute);
+    Policy p;p.begin(500,0);assert(p.opportunityAt()==10*Policy::Minute);
+    p.begin(500,10*Policy::Minute);assert(p.opportunityAt()==20*Policy::Minute);
     auto in=safe();p.update(500,in,0);p.update(1500,in,0);assert(p.awakeMs()==1000);
     in.awake=false;p.update(2500,in,0);p.update(3002500,in,0);assert(p.awakeMs()==2000);
     in.awake=true;p.update(3003500,in,0);assert(p.awakeMs()==2000);
@@ -32,38 +32,82 @@ int main(){
   }
   {
     Policy p;p.begin(0,0);auto in=safe();p.update(0,in,0);
-    assert(p.update(20*Policy::Minute-1,in,0)==Event::None);
-    in.interrupt=true;assert(p.update(20*Policy::Minute,in,0)==Event::None);
-    in.interrupt=false;in.quietMs=11999;assert(p.update(1200001,in,0)==Event::None);
-    in.quietMs=12000;in.stableMs=2999;assert(p.update(1200002,in,0)==Event::None);
-    in.stableMs=3000;in.sleepRemainingMs=8999;assert(p.update(1200003,in,0)==Event::None);
-    assert(p.opportunityAt()>p.awakeMs());
-    // A missed deadline discards the old chance; a new one must fit exactly.
-    p.begin(0,0);p.update(0,in,0);
-    in.sleepRemainingMs=9000;assert(p.update(1200004,in,0)==Event::Started);
-    assert(!rare(p.current())&&p.usedBudget()==1);
+    assert(p.update(600000-1,in,0)==Event::None);
+    in.interrupt=true;assert(p.update(600000,in,0)==Event::None);
+    in.interrupt=false;in.quietMs=11999;assert(p.update(600001,in,0)==Event::None);
+    in.quietMs=12000;in.stableMs=2999;assert(p.update(600002,in,0)==Event::None);
+    in.stableMs=3000;in.sleepRemainingMs=8999;assert(p.update(600003,in,0)==Event::None);
+    in.sleepRemainingMs=9000;assert(p.update(600004,in,0)==Event::Started);
     const auto id=p.current();in.interrupt=true;
-    assert(p.update(1200005,in,0)==Event::Cancelled);assert(p.cooling(id));assert(p.usedBudget()==1);
-    assert(p.opportunityAt()==p.awakeMs()+20*Policy::Minute);
+    assert(p.update(600005,in,0)==Event::Cancelled);assert(p.cooling(id));
+    assert(p.opportunityAt()==p.elapsedMs()+10*Policy::Minute);
   }
   {
-    // A missed deadline consumes the opportunity once; subsequent frame
-    // randomness cannot reroll it into a shorter/common/rare clip.
-    Policy p;p.begin(0,0);auto in=safe();p.update(0,in,0);
-    const uint32_t opportunity=Policy::Hour;in.sleepRemainingMs=0;
-    assert(p.update(opportunity,in,10)==Event::None);
-    const auto retry=p.opportunityAt();assert(retry>p.awakeMs());
-    in.sleepRemainingMs=17000;
-    for(uint32_t now=opportunity+1;now<opportunity+1000;now++)assert(p.update(now,in,0)==Event::None);
-    assert(p.opportunityAt()==retry);
-    assert(p.update(uint32_t(retry),in,0)==Event::Started);assert(rare(p.current()));
+    // The battery timer can come due while asleep, but it never lights the panel.
+    Policy p;auto in=safe();in.awake=in.home=false;in.sleepingHome=true;
+    p.update(0,in,0);
+    assert(p.update(700000,in,0)==Event::None);
+    assert(!p.playing()&&!p.deskShow()&&p.awakeMs()==0);
+    in.awake=in.home=true;in.sleepingHome=false;in.quietMs=0;
+    assert(p.update(700001,in,0)==Event::None);
+    in.quietMs=12000;assert(p.update(712001,in,0)==Event::Started);
+    assert(!p.deskShow());
   }
   {
-    Policy p;p.begin(0,0);auto in=safe();p.update(0,in,0);
-    in.quietMs=0;p.update(1200000,in,0);p.update(1290000,in,0);
-    assert(p.opportunityAt()==p.awakeMs()+5*Policy::Minute);
-    p.update(1590000,in,0);in.awake=false;p.update(1590001,in,0);
-    const auto next=p.opportunityAt();p.update(2590001,in,0);assert(p.opportunityAt()==next);
+    // External power, including full charge. The 5 min blank-screen threshold
+    // and the 10 min deep sleep threshold must not stop the desktop clock.
+    Policy p;auto in=safe();in.source=1;in.battery=100;in.charging=false;
+    in.awake=in.home=false;in.sleepingHome=true;in.sleepRemainingMs=0;
+    p.update(0,in,5*Policy::Minute);
+    assert(p.opportunityAt()==8*Policy::Minute);
+    assert(p.update(479999,in,0)==Event::None);
+    assert(p.update(480000,in,0)==Event::Started&&p.deskShow());
+    assert(p.restFraction(480000)==1&&p.elapsed(480000)==0);
+    in.charging=true;assert(p.update(480300,in,0)==Event::None);
+    assert(p.restFraction(480300)>0&&p.restFraction(480850)<0);
+    const auto end=480850+duration(p.current());
+    assert(p.elapsed(end)==duration(p.current())&&p.restFraction(end)==0);
+    assert(p.update(end+949,in,0)==Event::None&&p.restFraction(end+949)>.99f);
+    in.charging=false;assert(p.update(500000,in,0)==Event::Finished);
+    assert(!p.deskShow()&&p.opportunityAt()==680000);
+    in.takeover=true;assert(p.update(680000,in,0)==Event::None);
+    in.takeover=false;in.sleepingHome=false;assert(p.update(681000,in,0)==Event::None);
+    in.sleepingHome=true;assert(p.update(682000,in,0)==Event::Started);
+    in.source=-1;assert(p.update(682001,in,0)==Event::Cancelled&&!p.deskShow());
+    in.source=0;assert(p.update(682100,in,0)==Event::None);
+    assert(p.opportunityAt()==1282100);
+    assert(p.update(1282101,in,0)==Event::None);
+    in.source=1;p.update(1282200,in,0);
+    assert(p.update(1462200,in,0)==Event::Started);
+    in.source=0;assert(p.update(1462300,in,0)==Event::Cancelled&&!p.deskShow());
+  }
+  {
+    // Exactly one draw per isolated click or settled everyday wake.
+    unsigned taps=0,wakes=0;
+    for(unsigned r=0;r<100;r++){
+      Surprises chance;
+      taps+=chance.poll(100,true,true,false,r)==Trigger::Tap;
+      assert(chance.poll(250,true,true,false,0)==Trigger::Timer);
+      assert(chance.poll(1949,true,true,false,0)==Trigger::Timer);
+      assert(chance.poll(3649,true,true,false,0)==Trigger::Tap);
+      chance.wake(5000);
+      assert(chance.poll(6099,false,true,true,0)==Trigger::Timer);
+      assert(chance.poll(6100,false,true,false,0)==Trigger::Timer);
+      wakes+=chance.poll(6200,false,true,true,r)==Trigger::Wake;
+      assert(chance.poll(6201,false,true,true,0)==Trigger::Timer);
+      chance.wake(8000);chance.poll(8001,false,false,false,0);
+      assert(chance.poll(9200,false,true,true,0)==Trigger::Timer);
+    }
+    assert(taps==15&&wakes==5);
+    for(auto trigger:{Trigger::Tap,Trigger::Wake}){
+      Policy p;auto in=safe();in.home=false;in.interactive=true;in.trigger=trigger;
+      in.interrupt=trigger==Trigger::Tap;in.quietMs=in.stableMs=0;
+      assert(p.update(0,in,0)==Event::Started);
+      in.trigger=Trigger::Timer;in.interrupt=false;
+      assert(p.update(1,in,0)==Event::None);
+      in.interrupt=true;assert(p.update(2,in,0)==Event::Cancelled);
+      in.trigger=trigger;in.takeover=true;assert(p.update(3,in,0)==Event::None);
+    }
   }
   {
     Policy p;p.begin(0,0);auto in=safe();p.update(0,in,0);
@@ -77,23 +121,28 @@ int main(){
     in.charging=false;assert(p.update(1200001,in,0)==Event::Cancelled);
   }
   {
-    // Long-clock simulation checks actual rolling windows and cooldowns,
-    // including cancellation, rare eligibility and intervals across hours.
-    Policy p;p.begin(0,0);auto in=safe();p.update(0,in,0);
-    std::vector<uint64_t> starts;uint64_t lastEnd[Count]={};bool seen[Count]={};unsigned rareCount=0;
-    Id previous=Id::None,active=Id::None;uint32_t random=7;
-    for(uint32_t now=1000;now<=10*Policy::Hour;now+=1000){
-      random=random*1664525u+1013904223u;
-      const auto old=p.current();const auto event=p.update(now,in,random);
-      if(event==Event::Started){
-        active=p.current();assert(active!=previous);const auto awake=p.awakeMs();
-        unsigned recent=0;for(auto at:starts)if(awake-at<Policy::Hour)recent++;assert(recent<2);starts.push_back(awake);
-        if(seen[uint8_t(active)])assert(awake-lastEnd[uint8_t(active)]>=(rare(active)?4:2)*uint64_t(Policy::Hour));
-        if(rare(active)){assert(awake>=Policy::Hour);rareCount++;}
-      }else if(event==Event::Finished){seen[uint8_t(old)]=true;lastEnd[uint8_t(old)]=p.awakeMs();previous=old;}
-      assert(p.usedBudget()<=2);
+    // Simulate ten hours in each power mode. No old two-per-hour cap,
+    // no back-to-back duplicates and no exhaustion of the common pool.
+    for(int source:{0,1}){
+      Policy p;auto in=safe();in.source=source;
+      p.update(0,in,0);
+      uint32_t random=7,finished=0,lastEnd[Count]={};unsigned starts=0;
+      Id previous=Id::None;
+      for(uint32_t now=1000;now<=10*Policy::Hour;now+=1000){
+        random=random*1664525u+1013904223u;
+        const auto id=p.current();const auto event=p.update(now,in,random);
+        if(event==Event::Started){
+          const auto active=p.current();assert(active!=previous);
+          assert(now-finished>=(source?3:10)*Policy::Minute);
+          assert(now-finished<=(source?8:20)*Policy::Minute+1000);
+          if(lastEnd[unsigned(active)])assert(now-lastEnd[unsigned(active)]>=(rare(active)?30:15)*Policy::Minute);
+          starts++;
+        }else if(event==Event::Finished){
+          previous=id;finished=now;lastEnd[unsigned(id)]=now;
+        }
+      }
+      assert(starts>=(source?70u:29u));
     }
-    assert(starts.size()>=5);(void)active;(void)rareCount;
   }
   {
     // Rare pool is gated by accumulated awake time, not a sleeping wall clock.
@@ -121,10 +170,10 @@ int main(){
   {
     Policy p;p.begin(0,0);auto in=safe();p.update(0,in,0);in.takeover=true;
     for(unsigned i=0;i<Count;i++){
-      const auto id=Id(i);assert(p.startDemo(id,i*10000,in,0));assert(p.isDemo());assert(p.usedBudget()==0);
-      assert(p.update(i*10000+duration(id),in,0)==Event::Finished);assert(!p.cooling(id));
+      const auto id=Id(i);assert(p.startDemo(id,i*20000,in,0));assert(p.isDemo());
+      assert(p.update(i*20000+duration(id),in,0)==Event::Finished);assert(!p.cooling(id));
     }
-    const uint32_t now=Count*10000;
+    const uint32_t now=Count*20000;
     in.manualSafe=false;assert(!p.startDemo(Id::Portal,now,in,0));
     in.manualSafe=true;assert(p.startDemo(Id::Portal,now,in,0));in.manualInterrupt=true;
     assert(p.update(now+1,in,0)==Event::Cancelled);
@@ -138,7 +187,7 @@ int main(){
     Id cursor=Id::Repair;
     for(unsigned i=0;i<=Count;i++){
       assert(p.startDemo(cursor,i*100,in,0));assert(p.current()==cursor);
-      assert(p.usedBudget()==0&&!p.cooling(cursor));cursor=demoNext(cursor);
+      assert(!p.cooling(cursor));cursor=demoNext(cursor);
     }
     assert(p.current()==Id::Repair);assert(p.cancel(0)==Event::Cancelled);assert(!p.playing());
     // Charger indication can change while a manually requested preview stays
@@ -159,5 +208,5 @@ int main(){
     assert(power.deepSleepDue(power.elapsed(600000)));
     assert(power.update(1200000,false,true,true)==IdlePowerPolicy::Action::PowerOff);
   }
-  puts("12 story scheduling scenarios: all 13 candidates, diagnostic cycle, awake/sleep, single selection, weights, budget, cooldown, power and wrap passed");
+  puts("14 stories: 10h battery/USB simulation, tap and wake probabilities, priority, cooldown and wrap passed");
 }

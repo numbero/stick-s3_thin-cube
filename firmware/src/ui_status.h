@@ -2,6 +2,15 @@
 #include <stdint.h>
 
 namespace UIStatus {
+struct KeyHints {
+  const char* a;
+  const char* b;
+  bool highlightA,highlightB;
+};
+inline KeyHints portraitKeys(bool live,bool walkie,bool muted,bool asleep,bool heldA,bool heldB){
+  return {live?"A:KEY":asleep?"A:WAKE":"A:PLAY",
+          walkie?"B:KEY":muted?"B:UNMUTE":"B:MUTE",live&&heldA,walkie&&heldB};
+}
 constexpr int IconSize = 12, SlotPitch = 16, Width = IconSize + 2*SlotPitch;
 enum class VoiceIcon { None, Wave, Muted, Warning };
 struct VoiceInputs {

@@ -792,7 +792,19 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
             }
         }
     }
-    private func sendControl(_ payload: [String: Any]) async throws {
+    private var clockSyncEpoch: UInt32?
+    private var clockSyncDate = Date.distantPast
+    private func sendControl(_ message: [String: Any]) async throws {
+        var payload = message
+        if message["op"] as? String == "heartbeat" {
+            let now = Date()
+            if clockSyncEpoch != epoch || abs(now.timeIntervalSince(clockSyncDate)) >= 15 {
+                payload["utcMs"] = Int64(now.timeIntervalSince1970 * 1000)
+                payload["tzMin"] = TimeZone.autoupdatingCurrent.secondsFromGMT(for: now) / 60
+                clockSyncDate = now
+                clockSyncEpoch = epoch
+            }
+        }
         if activeBLE { try await discovery.ble.send(payload) }
         else if let websocket {
             let data = try JSONSerialization.data(withJSONObject: payload); try await websocket.send(.string(String(decoding: data, as: UTF8.self)))

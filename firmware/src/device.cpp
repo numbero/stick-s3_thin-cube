@@ -13,6 +13,8 @@
 #include "maintenance.h"
 #include "connection_setup.h"
 #include "ui.h"
+#include "desk_clock.h"
+#include <esp_timer.h>
 #include "transport.h"
 #include "ble_link.h"
 #include "connection_timing.h"
@@ -43,6 +45,7 @@ extern const char* firmwareVersion();
 
 namespace {
 struct Command {
+  DeskClock::Sample wall;
   TapParameters tap;
   TapAction tapAction=TapAction::Configure;
   char op[24] = {}, ssid[33] = {}, pass[65] = {}, target[5] = {}, requestId[37] = {};
@@ -306,6 +309,8 @@ esp_err_t ws(httpd_req_t* r) {
   if(!cJSON_IsString(op)||strlen(op->valuestring)>=sizeof(c.op)){cJSON_Delete(j);return ESP_FAIL;}
   strcpy(c.op,op->valuestring);
   auto number=[&](const char* n){auto v=cJSON_GetObjectItemCaseSensitive(j,n);return cJSON_IsNumber(v)?v->valuedouble:0;};
+  if(!strcmp(c.op,"heartbeat")&&cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(j,"tzMin")))
+    c.wall.parse(number("utcMs"),number("tzMin"));
   c.epoch=uint32_t(number("epoch"));c.ack=uint32_t(number("ack"));c.port=int(number("port"));
   if(!strcmp(c.op,"sleep_ack")){
     const double id=number("sleepId");
@@ -482,6 +487,8 @@ void bleRequest(const char* text){
   else{
     Command c;c.fd=-2;bool valid=true;snprintf(c.op,sizeof(c.op),"%s",operation);
     auto number=[&](const char* n){auto v=cJSON_GetObjectItemCaseSensitive(j,n);return cJSON_IsNumber(v)?v->valuedouble:0;};
+    if(!strcmp(c.op,"heartbeat")&&cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(j,"tzMin")))
+      c.wall.parse(number("utcMs"),number("tzMin"));
     if(!readKeyProtocol(j,c)||!readGestureProtocol(j,c))valid=false;
     c.epoch=uint32_t(number("epoch"));c.ack=uint32_t(number("ack"));c.ready=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j,"ready"));
     if(!strcmp(operation,"settings")){
@@ -618,7 +625,9 @@ void deviceToggleMute(){voice.muted=!voice.muted;if(voice.muted)stopVoice();pers
 bool deviceStreaming(){return voice.streaming;}
 bool deviceCaptureRequested(){return captureRequested;}
 bool deviceVoicePreparing(){return voicePreparing||voice.pendingGesture||voice.pendingManual;}
-bool deviceHeld(){return voice.held||walkieKeys.heldB;}
+bool deviceHeldA(){return voice.held;}
+bool deviceHeldB(){return walkieKeys.heldB;}
+bool deviceHeld(){return deviceHeldA()||deviceHeldB();}
 bool deviceWalkieKeysActive(){return otaBootNotice()==OtaBootNotice::None&&dualKeys&&voice.streaming&&voice.inverted&&voice.canStream()&&!(displayOrientation.rotation&1)&&!uiLandscapeActive();}
 bool deviceMuted(){return voice.muted;}
 bool deviceLocalSound(){return voice.localSound&&!voice.muted;}
@@ -705,6 +714,7 @@ void deviceTick(uint32_t ms,bool sleeping,bool busy) {
     } else if(c.fd==owner&&c.epoch==epoch) {
       if(!strcmp(c.op,"heartbeat")){
         controlLease.heartbeat(ms);
+        DeskClock::wall().sync(c.wall,esp_timer_get_time()/1000);
         connectionTimingMark(ConnectionStage::ControlReady);
         if(c.ready&&(transportMode()!=TransportMode::BLE||(bleAudioReady()&&blePerformanceReady())))connectionTimingMark(ConnectionStage::AudioReady);
         if(transportMode()==TransportMode::BLE){voice.setPeer(c.ready&&bleAuthenticated&&bleAudioReady(),ms);}

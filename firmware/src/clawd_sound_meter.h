@@ -5,8 +5,8 @@
 namespace ClawdSound {
 struct Gate {
   ClawdWords::Gate home;
-  bool enabled=false,light=false,cue=false;
-  bool captureWanted()const{return enabled&&home.allowed()&&!light&&!cue;}
+  bool enabled=false,cue=false;
+  bool captureWanted()const{return enabled&&home.allowed()&&!cue;}
 };
 
 // Display-only peak buckets: no PCM, beat recognition, replay or interaction.
