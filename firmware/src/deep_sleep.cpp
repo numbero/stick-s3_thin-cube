@@ -118,7 +118,7 @@ bool deepSleepTick(uint32_t now,bool safe,bool connected){
     static uint32_t retriedAt=0;
     if(uint32_t(now-retriedAt)>=1000){Bus bus;timerReady=cancelTimer(bus);retriedAt=now;}
   }
-  if(uiIdleAgeMs(now)>=IdlePowerPolicy::OffMs){
+  if(uiSleepAgeMs(now)>=IdlePowerPolicy::OffMs){
     // Give an overdue attempt back to the online off path without resetting
     // activity. In particular, do not start a fresh ten-minute timer at 20m.
     const bool wasPending=policy.pending;policy.cancel();pending=false;
@@ -127,7 +127,7 @@ bool deepSleepTick(uint32_t now,bool safe,bool connected){
   safe=safe&&available&&powerAutoOffAllowed(now)&&
     powerBatteryLevel(now)>=0&&!powerBatteryLow(now);
   if(!policy.pending){
-    if(!safe||!policy.ready(now)||!IdlePowerPolicy::deepSleepDue(uiIdleAgeMs(now)))return false;
+    if(!safe||!policy.ready(now)||!IdlePowerPolicy::deepSleepDue(uiSleepAgeMs(now)))return false;
     policy.begin(now,esp_random(),connected);pending=true;
     powerSavePerformance();devicePause();deviceSleepChanged();
     Serial.printf("[deep-sleep] announcing id %u ack_required %d\n",unsigned(policy.id),connected);return true;
@@ -146,7 +146,7 @@ bool deepSleepTick(uint32_t now,bool safe,bool connected){
   M5.Display.setBrightness(0);M5.Display.sleep();
   Serial.printf("[deep-sleep] entering PM1 L1 id %u\n",unsigned(policy.id));
   if(!inputSafe(millis())||!WakeRegisters::lineHigh(bus)){failed(bus,registers);return true;}
-  const uint32_t idleAge=uiIdleAgeMs(millis());
+  const uint32_t idleAge=uiSleepAgeMs(millis());
   if(!SleepTimer::arm(bus,idleAge)||!inputSafe(millis())||!WakeRegisters::lineHigh(bus)){
     failed(bus,registers);return true;
   }

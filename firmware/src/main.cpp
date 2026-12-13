@@ -221,7 +221,7 @@ void loop(){
   if(uiScreenOff()){uiUsbDebug();delay(5);return;}
   static uint32_t last = 0;
   const uint32_t drawMs=millis();
-  if (drawMs - last < (uiRotationActive()?20u:powerSaveActive()?IdleWorkProfile::IdleDrawMs:33u)) { delay(1); return; }
+  if (drawMs - last < (uiRotationActive()?20u:powerSaveActive()?IdleWorkProfile::IdleDrawMs:uiFrameIntervalMs())) { delay(1); return; }
   last = drawMs;
   uiDraw(drawMs);
   uiUsbDebug();

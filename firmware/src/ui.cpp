@@ -31,6 +31,7 @@ extern const char* firmwareVersion();
 #include "idle_power.h"
 #include "face_down_rest.h"
 #include "awake_power.h"
+#include "clock_power.h"
 #include "power_status.h"
 #include "button_gestures.h"
 #include "transport.h"
@@ -59,6 +60,8 @@ void* canvasMemory=nullptr;
 void* rotationMemory=nullptr;
 LandscapeGames games;
 DeskClock::Motion clockPet;
+ClockPower::DirtyFrame clockFrame;
+bool savingClock=false;
 Exploration& exploration=games.exploration;
 StarCatch& catchStars=games.catchStars;
 LandscapeButton gameButton;
@@ -147,8 +150,11 @@ void prepareCanvas(uint32_t ms){
   }
 }
 
-void present(uint32_t ms){
+void present(uint32_t ms,bool clockPage=false){
   const bool wasActive=rotation.active;
+  const bool partial=clockPage&&savingClock&&!wasActive&&displayRotation==3&&
+    rotation.target==3&&W==240&&H==135&&rotationMemory&&canvasMemory;
+  if(!partial)clockFrame.valid=false;
   const uint8_t previousRotation=displayRotation;
   const float angle=rotation.step(ms);
   if(rotation.active && rotatedCanvas.getBuffer()){
@@ -165,7 +171,14 @@ void present(uint32_t ms){
       M5.Display.setRotation(displayRotation);
       if(rotationMemory)rotatedCanvas.setBuffer(rotationMemory,W,H,16);
     }
-    canvas.pushSprite(0,0);
+    if(partial){
+      clockFrame.push(static_cast<const uint16_t*>(canvasMemory),static_cast<uint16_t*>(rotationMemory),
+        [](int x,int y,int w,int h){
+          M5.Display.setClipRect(x,y,w,h);
+          canvas.pushSprite(0,0);
+          M5.Display.clearClipRect();
+        });
+    }else canvas.pushSprite(0,0);
   }
   presented=true;
   if(wasActive && !rotation.active){
@@ -390,6 +403,7 @@ bool uiHealthy(){return canvas.getBuffer()!=nullptr;}
 bool uiStartupReady(){return uiHealthy()&&M5.Display.width()>0&&M5.Display.height()>0&&presented;}
 uint8_t uiActualBrightness(){return M5.Display.getBrightness();}
 uint32_t uiIdleAgeMs(uint32_t ms){return idlePower.elapsed(ms);}
+uint32_t uiSleepAgeMs(uint32_t ms){return idlePower.sleepAge(ms);}
 void uiPowerActivity(){idlePower.activity(millis());}
 void uiSetOrientation(uint8_t requested,uint32_t ms){
   if(powerCalibrationOwnsUI()||bootNoticeActive())requested=0;
@@ -404,6 +418,10 @@ void uiSetOrientation(uint8_t requested,uint32_t ms){
   if(!rotatedCanvas.getBuffer()||critical)rotation.active=false;
 }
 bool uiRotationActive(){return rotation.active;}
+uint32_t uiFrameIntervalMs(){
+  return ClockPower::frameMs(savingClock,clockPet.quiet,
+    clockPet.act==DeskClock::Act::Walk&&!clockPet.chasing);
+}
 bool uiOrientationLocked(){return bootNoticeActive()||games.active();}
 void uiReportTiming(){
   Serial.printf("[render] frames %u mean %uus max %uus rotation_frames %u rotation_max %uus skipped %u\n",unsigned(frameTiming.count),unsigned(frameTiming.count?frameTiming.totalUs/frameTiming.count:0),unsigned(frameTiming.maxUs),unsigned(frameTiming.rotatingCount),unsigned(frameTiming.rotatingMaxUs),unsigned(frameTiming.skipped));
@@ -1006,6 +1024,7 @@ void uiWordsTick(uint32_t ms){
     words.talking()?"say":"think",ClawdWords::name(words.event()),words.text().line[0],words.text().line[1]);
 }
 void uiPowerTick(uint32_t ms,bool bootVerified){
+  savingClock=false;
   idlePower.observeSource(ms,powerInputSource(ms));
   if(bootNoticeActive()){
     // Keep the health prerequisites alive; parking the codec here would prevent
@@ -1043,11 +1062,14 @@ void uiPowerTick(uint32_t ms,bool bootVerified){
     const bool wasResting=faceDownRest.active;faceDownRest.cancel();
     if(wasResting)goWake("face down task or sensor interruption");
   }
-  const auto action=idlePower.update(ms,blocked,standby,powerAutoOffAllowed(ms));
+  const bool clockVisible=bootVerified&&deviceDisplayRotation()==3&&!faceDownRest.active&&
+    !standby&&!screenOff&&petState()!=PET_SLEEP&&DeskClock::wall().sample.utc!=0;
+  const bool extendClock=ClockPower::extend(clockVisible,powerBatteryLevel(ms),powerBatteryLow(ms));
+  const auto action=idlePower.update(ms,blocked,standby,powerAutoOffAllowed(ms),extendClock);
   if(blocked)standby=false;
   if(deepSleepTick(ms,bootVerified&&!blocked&&!soundPlaying(),deviceControlConnected(ms)))return;
   if(bootVerified&&action==IdlePowerPolicy::Action::Sleep){
-    goRest("idle standby 5m");standby=true;
+    goRest("idle standby");standby=true;
     Serial.printf("[idle] standby after %us inactive\n",unsigned(idlePower.elapsed(ms)/1000));
   }
   if(bootVerified&&!soundPlaying()&&action==IdlePowerPolicy::Action::PowerOff){
@@ -1077,8 +1099,10 @@ void uiPowerTick(uint32_t ms,bool bootVerified){
   const bool dimEligible=!blocked&&petState()!=PET_SLEEP&&!deviceInverted()&&
     devicePoseCandidate()!=DevicePose::Inverted&&!deviceVoicePreparing()&&!soundPlaying()&&!stories.playing()&&
     !(transportHintUntil&&int32_t(transportHintUntil-ms)>0);
-  const uint8_t awakeBrightness=idleDim.update(ms,idlePower.elapsed(ms),deviceBrightness(),
+  uint8_t awakeBrightness=idleDim.update(ms,idlePower.elapsed(ms),deviceBrightness(),
     powerInputSource(ms)==0,dimEligible);
+  if(clockVisible&&idleDim.dimmed)
+    awakeBrightness=ClockPower::brightness(deviceBrightness(),awakeBrightness,idlePower.elapsed(ms));
   const uint8_t brightness=blank?0:petState()==PET_SLEEP&&!busy&&!desk?BRIGHT_ASLEEP:awakeBrightness;
   if(M5.Display.getBrightness()!=brightness)M5.Display.setBrightness(brightness);
   if(blank!=screenOff){screenOff=blank;Serial.printf("[idle] screen %s inactive %us\n",screenOff?"off":"on",unsigned(idlePower.elapsed(ms)/1000));}
@@ -1095,7 +1119,10 @@ void uiPowerTick(uint32_t ms,bool bootVerified){
   const bool home=bootVerified&&dimEligible&&companion.active==Companion::Reaction::None&&!play.playing&&!landscapeVisible&&
     W==135&&displayRotation==0&&rotation.target==0&&
     (petState()==PET_IDLE||petState()==PET_CHARGING);
-  powerSaveTick(bootVerified&&settled&&!soundPlaying(),home);
+  savingClock=bootVerified&&dimEligible&&audioIdle&&powerInputSource(ms)==0&&
+    displayRotation==3&&rotation.target==3&&deviceDisplayRotation()==3&&
+    !resting&&idlePower.elapsed(ms)>=IdleDimPolicy::DelayMs;
+  powerSaveTick(bootVerified&&settled&&!soundPlaying(),home||savingClock);
 }
 
 void renderDeviceStatus(uint32_t ms){
@@ -1731,7 +1758,7 @@ void uiDraw(uint32_t ms){
         pixelText("> waiting for Mac time...",12,102,C::glow);
       }
       drawBattery(W-8-BATTERY_W,3);
-      present(ms);return;
+      present(ms,true);return;
     }
     const auto scene=games.scene(canvasRotation(ms));
     if(games.phase==LandscapeGames::Phase::Select&&petState()!=PET_SLEEP&&!deviceStreaming()&&LandscapeGames::valid(scene)){

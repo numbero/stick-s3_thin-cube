@@ -13,6 +13,7 @@ void uiAmbientSample(uint32_t ms,float rms); // Current local amplitude only; ne
 void uiDraw(uint32_t ms);          /* 整屏重绘（内部用 sprite，不闪） */
 void uiSetOrientation(uint8_t rotation,uint32_t ms);
 bool uiRotationActive();
+uint32_t uiFrameIntervalMs();
 bool uiOrientationLocked(); // Games/light hold display orientation; pose/voice detection continues.
 void uiReportTiming();
 void uiLog(const char* fmt, ...);  /* 往日志区推一行 */
@@ -27,4 +28,5 @@ bool uiButtonAForVoice(); // physical combo gestures consume A before voice inje
 bool uiLandscapeActive(); // Either A-started game owns orientation and gestures.
 uint8_t uiActualBrightness();
 uint32_t uiIdleAgeMs(uint32_t ms);
+uint32_t uiSleepAgeMs(uint32_t ms);
 void uiPowerActivity();
